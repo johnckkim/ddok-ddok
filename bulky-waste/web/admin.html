@@ -8,12 +8,16 @@
 <link rel="icon" href="/static/udong.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/udong-512.png">
 <link rel="stylesheet" href="/static/style.css">
-<link rel="stylesheet" href="/static/admin.css?v=2">
+<link rel="stylesheet" href="/static/admin.css?v=3">
 </head>
 <body class="adm">
 <header class="top">
   <div class="wrap wide top-in">
     <a class="brand" href="/admin"><span>수수료 운영 관리</span></a>
+    <form class="gsearch" id="gsearch" role="search" hidden>
+      <input type="search" id="gq" name="q" placeholder="품목·표현 검색 (예: 싱글침대)  /" aria-label="품목·표현 통합 검색" autocomplete="off" enterkeyhint="search">
+      <button class="btn primary small" type="submit">검색</button>
+    </form>
     <div class="who" id="who" hidden>
       <select id="muni" aria-label="지자체"></select>
       <span id="uname"></span>
@@ -48,6 +52,6 @@
   </section>
 </main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script src="/static/admin.js?v=2" defer></script>
+<script src="/static/admin.js?v=3" defer></script>
 </body>
 </html>

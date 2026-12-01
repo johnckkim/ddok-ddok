@@ -54,3 +54,13 @@ pre.json { background: var(--bg); border: 1px solid var(--line); border-radius: 
 .rv .contacts p { margin: 0 0 4px; }
 .rv .contacts ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .rv .contacts li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+
+/* 상단 통합 검색 */
+.gsearch { flex: 1 1 320px; display: flex; gap: 6px; max-width: 520px; margin: 0 auto; }
+.gsearch input { flex: 1; min-width: 0; }
+@media (max-width: 720px) { .gsearch { order: 3; flex-basis: 100%; max-width: none; } }
+.sr-sec { margin: 0 0 18px; }
+.sr-sec h3 { font-size: 16px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sr-sec h3 .grow { flex: 1; }
+.sr-sec .cnt { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+mark { background: #fff1a8; color: inherit; border-radius: 3px; padding: 0 1px; }

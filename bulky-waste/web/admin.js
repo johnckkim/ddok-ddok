@@ -4,7 +4,9 @@
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   var CATS = ['가구류', '가전·전자', '생활용품', '유아용품', '반려동물', '운동·레저', '악기·취미', '사무·기타', '목재', '기타'];
   var METHODS = ['무상수거', '종량제봉투 배출', '대상 아님(건설폐기물)'];
-  var S = { muni: 'gwacheon', tab: 'review', overview: null, status: 'open', targets: '서울 전체, 경기 전체' };
+  var S = { muni: 'gwacheon', tab: 'review', overview: null, status: 'open', targets: '서울 전체, 경기 전체', query: '', find: '', tryq: '' };
+  /* 검색 비교용: 띄어쓰기 무시·소문자 */
+  function nz(s) { return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase(); }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmt(n) { return n == null || n === '' ? '' : Number(n).toLocaleString('ko-KR'); }
@@ -23,7 +25,7 @@
   function q(p) { return p + (p.indexOf('?') < 0 ? '?' : '&') + 'muni=' + encodeURIComponent(S.muni); }
 
   /* ---------- 로그인 ---------- */
-  function showLogin() { $('#login').hidden = false; $('#app').hidden = true; $('#who').hidden = true; }
+  function showLogin() { $('#login').hidden = false; $('#app').hidden = true; $('#who').hidden = true; $('#gsearch').hidden = true; }
   $('#loginf').addEventListener('submit', function (e) {
     e.preventDefault();
     var f = e.target;
@@ -34,7 +36,7 @@
 
   function boot() {
     api('/api/admin/me').then(function (u) {
-      $('#uname').textContent = u.name + ' 님'; $('#login').hidden = true; $('#app').hidden = false; $('#who').hidden = false;
+      $('#uname').textContent = u.name + ' 님'; $('#login').hidden = true; $('#app').hidden = false; $('#who').hidden = false; $('#gsearch').hidden = false;
       return refreshOverview();
     }).then(function () { go(S.tab); }).catch(function () { showLogin(); });
   }
@@ -56,14 +58,127 @@
     });
   }
   $('#muni').addEventListener('change', function (e) { S.muni = e.target.value; refreshOverview().then(function () { go(S.tab); }); });
-  $('#tabs').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); });
+  $('#tabs').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) { S.find = ''; go(b.dataset.tab); } });
   function go(tab) {
     S.tab = tab;
     $$('#tabs [data-tab]').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false'); });
     $('#view').onclick = null;
     $('#view').innerHTML = '<p class="muted">불러오는 중…</p>';
-    ({ review: vReview, confirmed: vConfirmed, ordinance: vOrdinance, synonyms: vSynonyms, national: vNational, history: vHistory, settings: vSettings })[tab]();
+    ({ search: vSearch, review: vReview, confirmed: vConfirmed, ordinance: vOrdinance, synonyms: vSynonyms, national: vNational, history: vHistory, settings: vSettings })[tab]();
   }
+
+
+  /* ---------- 상단 통합 검색 ---------- */
+  $('#gsearch').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = $('#gq').value.trim();
+    if (!v) { $('#gq').focus(); return; }
+    S.query = v; S.find = ''; go('search');
+  });
+  document.addEventListener('keydown', function (e) {   // '/' 키로 검색창으로
+    if (e.key !== '/' || $('#gsearch').hidden) return;
+    var t = e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
+    e.preventDefault(); $('#gq').focus(); $('#gq').select();
+  });
+  function hl(text, q) {     // 검색어와 같은 부분을 노란 표시로
+    var s = String(text == null ? '' : text), i = q ? s.toLowerCase().indexOf(q.toLowerCase()) : -1;
+    return i < 0 ? esc(s) : esc(s.slice(0, i)) + '<mark>' + esc(s.slice(i, i + q.length)) + '</mark>' + esc(s.slice(i + q.length));
+  }
+  function vSearch() {
+    var qs = S.query, n = nz(qs);
+    var safe = function (p) { return p.then(function (x) { return x; }, function () { return null; }); };
+    $('#view').innerHTML = '<p class="muted">“' + esc(qs) + '” 찾는 중…</p>';
+    Promise.all([
+      safe(api(q('/api/admin/try?q=' + encodeURIComponent(qs)))),
+      safe(api(q('/api/admin/confirmed'))),
+      safe(api(q('/api/admin/ordinance'))),
+      safe(api(q('/api/admin/review?status=open'))),
+      safe(api(q('/api/admin/review?status=confirmed'))),
+      safe(api(q('/api/admin/review?status=rejected'))),
+      safe(api(q('/api/admin/synonyms')))
+    ]).then(function (a) {
+      if (S.tab !== 'search' || S.query !== qs) return;      // 그 사이 다른 검색·탭으로 옮겼으면 버린다
+      var tr = a[0], cf = a[1], od = a[2], syn = a[6];
+      // 고객 답에 쓰인 조례 품목명(예: 싱글침대 → 침대틀·매트리스)도 같이 찾는다
+      var keys = {};
+      ((tr && tr.rows) || []).forEach(function (r) { var d = r['담기']; if (d && d !== '기타') keys[nz(d)] = 1; });
+      var hit = function (txt, item) { return nz(txt).indexOf(n) >= 0 || (item != null && !!keys[nz(item)]); };
+      var muniName = ((S.overview && S.overview.municipalities) || []).filter(function (m) { return m.code === S.muni; }).map(function (m) { return m.name; })[0] || S.muni;
+      var cfRows = cf ? cf.items.filter(function (r) { return hit(r.item + ' ' + r.spec, r.item); }) : [];
+      var odRows = od ? od.items.filter(function (r) { return hit([r.item, r.spec, r.disp_item, r.disp_spec].join(' '), r.item); }) : [];
+      var rv = [];
+      [['open', '대기', a[3]], ['confirmed', '확정', a[4]], ['rejected', '반려', a[5]]].forEach(function (g) {
+        ((g[2] && g[2].items) || []).forEach(function (r) { if (hit(r.query + ' ' + (r.label || ''))) rv.push({ st: g[0], stName: g[1], r: r }); });
+      });
+      var synLog = syn ? syn.log.filter(function (r) { return hit(r.expr + ' ' + r.generals.join(' ')); }) : [];
+      var synDict = syn ? syn.dictionary.filter(function (r) { return hit(r.expr + ' ' + r.target); }) : [];
+      var MAX = 30;
+      var more = function (list) { return list.length > MAX ? '<p class="muted">외 ' + (list.length - MAX) + '건 — 해당 탭에서 모두 보세요.</p>' : ''; };
+      var head = function (title, cnt, btn) { return '<h3>' + esc(title) + ' <span class="cnt">' + cnt + '건</span><span class="grow"></span>' + (btn || '') + '</h3>'; };
+      var goBtn = function (tab, label, extra) { return '<button class="btn small" type="button" data-goto="' + tab + '"' + (extra || '') + '>' + esc(label) + '</button>'; };
+      var none = '<p class="muted">없음</p>', fail = '<p class="muted">불러오지 못했습니다.</p>';
+      var h = '<div class="bar"><b class="grow">“' + esc(qs) + '” 검색 결과 <span class="muted">· ' + esc(muniName) + ' 기준</span></b></div>';
+
+      // 1. 고객에게 지금 나가는 답
+      h += '<section class="sr-sec">' + head('고객 답변 미리보기', tr ? tr.rows.length : 0, goBtn('settings', '근거 자세히'));
+      if (!tr) h += fail;
+      else {
+        var res = tr.result || {};
+        h += '<p>' + (tr.ambiguous ? '<span class="bad">확인 질문 대상</span>' : tr.review ? '<span class="bad">확정 필요(검토 대상)</span>' : '<span class="ok">바로 안내</span>') +
+          (res['등급'] ? ' <span class="muted">· ' + esc(res['등급']) + (res['경로'] ? ' · ' + esc(res['경로']) : '') + '</span>' : '') + '</p>';
+        if (tr.rows.length) h += '<div class="scroll"><table class="tbl"><thead><tr><th>품목</th><th>규격</th><th class="num">수수료</th><th>담기</th><th>안내</th></tr></thead><tbody>' +
+          tr.rows.map(function (x) { return '<tr><td>' + esc(x['품목']) + '</td><td>' + esc(x['규격']) + '</td><td class="num">' + esc(x['수수료']) + '</td><td>' + esc(x['담기'] || '') + '</td><td class="muted">' + esc(x['안내'] || '') + '</td></tr>'; }).join('') +
+          '</tbody></table></div>';
+      }
+      h += '</section>';
+
+      // 2. 확정표
+      h += '<section class="sr-sec">' + head('확정표', cfRows.length, cfRows.length ? goBtn('confirmed', '확정표에서 고치기') : '');
+      h += !cf ? fail : !cfRows.length ? none : '<div class="scroll"><table class="tbl"><thead><tr><th>분류</th><th>품목</th><th>규격</th><th class="num">수수료</th><th>수정</th></tr></thead><tbody>' +
+        cfRows.slice(0, MAX).map(function (r) { return '<tr><td>' + esc(r.category || '') + '</td><td>' + hl(r.item, qs) + '</td><td>' + hl(r.spec, qs) + '</td><td class="num">' + esc(r.method || fmt(r.fee)) + '</td><td class="muted">' + esc(r.updated_by || '') + ' ' + when(r.updated_at) + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' + more(cfRows);
+      h += '</section>';
+
+      // 3. 조례
+      h += '<section class="sr-sec">' + head('조례', odRows.length, odRows.length ? goBtn('ordinance', '조례 탭에서 보기') : '');
+      h += !od ? fail : !odRows.length ? none : '<div class="scroll"><table class="tbl"><thead><tr><th>품목</th><th>규격(원문)</th><th>화면 표시</th><th class="num">수수료</th></tr></thead><tbody>' +
+        odRows.slice(0, MAX).map(function (r) { return '<tr><td>' + hl(r.item, qs) + '</td><td>' + hl(r.spec, qs) + '</td><td class="muted">' + esc([r.disp_item, r.disp_spec].filter(Boolean).join(' / ')) + '</td><td class="num">' + fmt(r.fee) + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' + more(odRows);
+      h += '</section>';
+
+      // 4. 검토 대기열(대기·확정·반려)
+      h += '<section class="sr-sec">' + head('검토 대기열', rv.length);
+      h += !rv.length ? none : '<div class="scroll"><table class="tbl"><thead><tr><th>상태</th><th>문의 표현</th><th class="num">문의</th><th>최근</th><th></th></tr></thead><tbody>' +
+        rv.slice(0, MAX).map(function (x) {
+          return '<tr><td>' + esc(x.stName) + '</td><td>' + hl(x.r.query, qs) + (x.r.label && x.r.label !== x.r.query ? ' <span class="muted">→ ' + esc(x.r.label) + '</span>' : '') + '</td><td class="num">' + x.r.asks + '회</td><td class="muted">' + when(x.r.updated_at) + '</td>' +
+            '<td>' + goBtn('review', '열기', ' data-st="' + x.st + '"') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' + more(rv);
+      h += '</section>';
+
+      // 5. 표현 사전
+      var synN = synLog.length + synDict.length;
+      h += '<section class="sr-sec">' + head('표현 사전', synN, synN ? goBtn('synonyms', '표현 사전에서 보기') : '');
+      h += !syn ? fail : !synN ? none :
+        (synDict.length ? '<div class="scroll"><table class="tbl"><thead><tr><th>종류</th><th>표현</th><th>대상</th></tr></thead><tbody>' +
+          synDict.map(function (r) { return '<tr><td>' + esc(r.kind) + '</td><td>' + hl(r.expr, qs) + '</td><td>' + hl(r.target, qs) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+        (synLog.length ? '<p class="muted">확인 질문 기록: ' + synLog.map(function (r) { return esc(r.expr) + ' → ' + esc(r.generals.join(' / ')); }).join(', ') + '</p>' : '');
+      h += '</section>';
+
+      $('#view').innerHTML = h;
+      $('#view').onclick = function (e) {
+        var b = e.target.closest('[data-goto]'); if (!b) return;
+        S.find = qs;
+        if (b.dataset.st) S.status = b.dataset.st;
+        if (b.dataset.goto === 'settings') S.tryq = qs;
+        go(b.dataset.goto);
+      };
+    });
+  }
+  /* 검색에서 넘어온 탭: 검색어로 걸러 보여 주고 '모두 보기'로 푼다 */
+  function findBar() {
+    return S.find ? '<p class="muted">“' + esc(S.find) + '” 검색으로 걸러 보는 중 · <button class="btn small" type="button" id="findoff">모두 보기</button></p>' : '';
+  }
+  function wireFindOff(fn) { var b = $('#findoff'); if (b) b.addEventListener('click', function () { S.find = ''; fn(); }); }
 
   /* ---------- 검토 대기열 ---------- */
   function vReview() {
@@ -71,9 +186,12 @@
       var h = '<div class="bar"><b class="grow">검토 대기열</b><label class="muted">상태 <select id="rvst">' +
         [['open', '대기'], ['confirmed', '확정'], ['rejected', '반려']].map(function (o) { return '<option value="' + o[0] + '"' + (S.status === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
         '</select></label></div>';
+      if (S.find) { var fn = nz(S.find); j.items = j.items.filter(function (r) { return nz(r.query + ' ' + (r.label || '')).indexOf(fn) >= 0; }); }
+      h += findBar();
       if (!j.items.length) h += '<p class="muted">항목이 없습니다.</p>';
       h += j.items.map(rvHTML).join('');
       $('#view').innerHTML = h;
+      wireFindOff(vReview);
       $('#rvst').addEventListener('change', function (e) { S.status = e.target.value; vReview(); });
       $$('.rv').forEach(function (el) { wireRv(el, j.items.filter(function (x) { return String(x.id) === el.dataset.id; })[0]); });
     }).catch(err);
@@ -176,14 +294,15 @@
         '<button class="btn primary small" type="submit">추가</button></form>' +
         '<div class="scroll"><table class="tbl"><thead><tr><th>분류</th><th>품목</th><th>규격</th><th class="num">수수료</th><th>수정</th><th></th></tr></thead><tbody id="ctb">' +
         j.items.map(function (r) {
-          return '<tr data-id="' + r.id + '" data-s="' + esc((r.item + ' ' + r.spec).toLowerCase()) + '"><td><select data-c="category">' + CATS.map(function (c) { return '<option' + (c === r.category ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></td>' +
+          return '<tr data-id="' + r.id + '" data-s="' + esc(nz(r.item + ' ' + r.spec)) + '"><td><select data-c="category">' + CATS.map(function (c) { return '<option' + (c === r.category ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></td>' +
             '<td><input data-c="item" value="' + esc(r.item) + '"></td><td><input data-c="spec" value="' + esc(r.spec) + '"></td>' +
             '<td><input data-c="fee" list="methods" value="' + esc(r.method || r.fee) + '" style="text-align:right"></td>' +
             '<td class="muted" style="white-space:nowrap">' + esc(r.updated_by || '') + '<br>' + when(r.updated_at) + '</td>' +
             '<td style="white-space:nowrap"><button class="btn small" data-act="save">저장</button> <button class="btn small danger" data-act="del">삭제</button></td></tr>';
         }).join('') + '</tbody></table></div>' + methodsList();
       $('#view').innerHTML = h;
-      $('#cf').addEventListener('input', function (e) { var v = e.target.value.trim().toLowerCase(); $$('#ctb tr').forEach(function (tr) { tr.hidden = v && tr.dataset.s.indexOf(v) < 0; }); });
+      $('#cf').addEventListener('input', function (e) { var v = nz(e.target.value); $$('#ctb tr').forEach(function (tr) { tr.hidden = v && tr.dataset.s.indexOf(v) < 0; }); });
+      if (S.find) { $('#cf').value = S.find; $('#cf').dispatchEvent(new Event('input')); S.find = ''; }
       $('#ctb').addEventListener('click', function (e) {
         var b = e.target.closest('[data-act]'); if (!b) return; var tr = b.closest('tr'); var id = tr.dataset.id;
         if (b.dataset.act === 'del') {
@@ -239,12 +358,15 @@
         '<div class="form-inline"><label>지자체 코드<input name="muni" value="' + esc(S.muni) + '" required pattern="[a-z0-9_-]+"></label>' +
         '<label>지자체 이름(새로 추가할 때)<input name="name" placeholder="예: 의왕시"></label>' +
         '<input type="file" name="file" accept=".csv,.xlsx" required><button class="btn small" type="submit">미리 보기</button></div><div id="ordr"></div></form></div>' +
-        '<div class="scroll" style="margin-top:12px"><table class="tbl"><thead><tr><th>품목</th><th>규격(원문)</th><th>화면 표시</th><th class="num">수수료</th></tr></thead><tbody>' +
+        '<div class="bar" style="margin-top:12px"><b>조례 품목</b><span class="muted">' + j.items.length + '행</span><span class="grow"></span><input id="of" placeholder="품목 찾기" style="max-width:200px"></div>' +
+        '<div class="scroll"><table class="tbl"><thead><tr><th>품목</th><th>규격(원문)</th><th>화면 표시</th><th class="num">수수료</th></tr></thead><tbody id="otb">' +
         j.items.map(function (r) {
-          return '<tr><td>' + esc(r.item) + '</td><td>' + esc(r.spec) + '</td><td class="muted">' + esc([r.disp_item, r.disp_spec].filter(Boolean).join(' / ')) + '</td><td class="num">' + fmt(r.fee) + '</td></tr>';
+          return '<tr data-s="' + esc(nz([r.item, r.spec, r.disp_item, r.disp_spec].join(' '))) + '"><td>' + esc(r.item) + '</td><td>' + esc(r.spec) + '</td><td class="muted">' + esc([r.disp_item, r.disp_spec].filter(Boolean).join(' / ')) + '</td><td class="num">' + fmt(r.fee) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
       $('#view').innerHTML = h;
       $('#ordf').addEventListener('submit', function (e) { e.preventDefault(); ordUpload(e.target, '1'); });
+      $('#of').addEventListener('input', function (e) { var v = nz(e.target.value); $$('#otb tr').forEach(function (tr) { tr.hidden = v && tr.dataset.s.indexOf(v) < 0; }); });
+      if (S.find) { $('#of').value = S.find; $('#of').dispatchEvent(new Event('input')); S.find = ''; $('#of').scrollIntoView({ block: 'center' }); }
       var pub = function (dry) {
         var f = $('#pubf'); S.targets = f.targets.value;
         $('#pubr').innerHTML = '<p class="muted">공공데이터포털에서 받는 중… (1분 안팎)</p>';
@@ -295,6 +417,7 @@
         '<p><b>AMBIG</b></p><div class="chipsline">' + j.builtin.AMBIG.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>' +
         '<p><b>VAGUE</b></p><div class="chipsline">' + j.builtin.VAGUE.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div></details>';
       $('#view').innerHTML = h;
+      S.find = '';
       $('#view').onclick = function (e) {
         var b = e.target.closest('[data-act],[data-del]'); if (!b) return;
         if (b.dataset.del) return api('/api/admin/synonyms/' + b.dataset.del, { method: 'DELETE' }).then(function () { toast('삭제했습니다'); vSynonyms(); }).catch(err);
@@ -364,6 +487,7 @@
           '</tbody></table><p>' + (r.ambiguous ? '<span class="bad">확인 질문 대상</span>' : r.review ? '<span class="bad">확정 필요(검토 대상)</span>' : '<span class="ok">바로 안내</span>') + '</p><pre class="json">' + esc(JSON.stringify(r.result, null, 2)) + '</pre>';
       }).catch(err);
     });
+    if (S.tryq) { $('#tryf').q.value = S.tryq; S.tryq = ''; S.find = ''; $('#tryf').requestSubmit(); }
   }
 
   function err(e) { toast(e.message || String(e)); }
