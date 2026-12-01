@@ -159,6 +159,26 @@ def ctx(muni):
             os.unlink(tp)
         c.grid = sorted({r['fee'] for r in c.local}) or [1000]
         c.k, c.kn, c.mad = E.calibrate(c.local, c.nat) if c.local else (1.0, 0, None)
+        # 운영자 정정: 확정표 금액 줄의 품목명이 조례 품목명과 똑같으면(띄어쓰기만 무시) 그 조례 줄 대신 확정표를 쓴다.
+        # 예) 과천 '단열재(스티로폼)' 조례는 '5cm 이하/5cm'뿐인데 수거 현장은 크기로 받는다 → 확정표 '긴 변 1m 미만/이상'.
+        # 괄호를 지우는 E.norm 으로 비교하면 품명 보완 줄('양탄자(카페트)')까지 조례를 가리므로 이름 전체로 비교한다.
+        # 보정계수 k·금액 격자는 위에서 조례 전체로 이미 계산했다.
+        # 조례 줄 자리에 확정표 규격·금액을 넣는다(상위어·유사품목 경로가 그대로 이어지도록). 답에는 '운영자 확정 금액'으로
+        # 표시하고 앱 장바구니는 '기타'로 담는다(public_rows) — 앱 카탈로그(=조례)의 금액과 다르기 때문.
+        over = {_nm(x['name']) for x in c.conf} & {_nm(x['name']) for x in c.local}
+        if over:
+            loc, done = [], set()
+            for x in c.local:
+                k = _nm(x['name'])
+                if k not in over:
+                    loc.append(x)
+                elif k not in done:
+                    done.add(k)
+                    loc += [{'name': x['name'], 'spec': y['spec'] or '모든규격', 'fee': y['fee'], 'tok': x['tok'],
+                             'disp_item': x['disp_item'], 'disp_spec': ''} for y in c.conf if _nm(y['name']) == k]
+            c.local = loc
+            c.conf = [y for y in c.conf if _nm(y['name']) not in over]
+        c.overridden = over
         c.policy = store.get_setting(f'policy:{muni}', 'hold')
         c.brand = BRAND_SYN | brand_extra
         c.hints = hints
@@ -919,13 +939,23 @@ def _cart_name(n):
     return out or str(n)
 
 
+def _nm(s):
+    return re.sub(r'\s', '', str(s or ''))
+
+
 def public_rows(c, rows, q=None):
     out = []
+    ovr = getattr(c, 'overridden', None) or set()
     for o in rows:
+        cart = o.get('cart') if 'cart' in o else o['item']
+        note = o.get('note') or ''
+        if ovr and not o.get('method') and (_nm(o.get('src')) in ovr or _nm(cart) in ovr):
+            cart = '기타'                                   # 운영자 정정 금액: 앱 카탈로그(조례) 금액과 달라 기타로
+            note = note.replace('현행 조례 품목', '운영자 확정 금액') if '현행 조례 품목' in note else (note or '운영자 확정 금액')
         out.append({'품목': o['item'], '규격': o['spec'],
                     '수수료': o.get('method') or _fee_text(o['fee']),
-                    '안내': o.get('note') or '',
-                    '담기': _cart_name(o.get('cart') if 'cart' in o else o['item']),   # 장바구니에 담을 조례 품목('기타' = 조례에 없는 품목)
+                    '안내': note,
+                    '담기': _cart_name(cart),   # 장바구니에 담을 조례 품목('기타' = 조례에 없는 품목)
                     '분류': _category(c, o['item'], q or o['item'])})
     return out
 
