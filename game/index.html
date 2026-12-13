@@ -175,6 +175,27 @@ function au(){if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)
 function tone(f,d,type,v,f2,delay){if(muted||!ac)return;try{const t=ac.currentTime+(delay||0),o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v||.12,t+.008);g.gain.exponentialRampToValueAtTime(.0008,t+d);o.connect(g).connect(master);o.start(t);o.stop(t+d+.03)}catch(e){}}
 function noise(d,v,f){if(muted||!ac)return;try{const n=ac.sampleRate*d,b=ac.createBuffer(1,n,ac.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;fl.type='lowpass';fl.frequency.value=f||1800;g.gain.value=v;s.connect(fl).connect(g).connect(master);s.start()}catch(e){}}
 const PENTA=[0,2,4,7,9];
+/* 절차 생성 배경음악: 과거의 내가 늘수록 악기가 겹친다 (외부 음원·유료 API 없음) */
+let mbus=null;const mus={next:0,step:0};
+function oscAt(f,d,type,v,t,f2){try{const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+Math.min(.02,d*.3));g.gain.exponentialRampToValueAtTime(.0006,t+d);o.connect(g).connect(mbus);o.start(t);o.stop(t+d+.05)}catch(e){}}
+function hatAt(t,v){try{const n=ac.sampleRate*.05,b=ac.createBuffer(1,n,ac.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;fl.type='highpass';fl.frequency.value=7000;g.gain.value=v;s.connect(fl).connect(g).connect(mbus);s.start(t)}catch(e){}}
+const SCL=[0,3,5,7,10],PROG=[0,8,3,10];
+function musStep(st,t){
+  const lv=ghosts.length,bar=Math.floor(st/16)%4,root=110*Math.pow(2,PROG[bar]/12),b=60/100/2;
+  if(st%16===0){oscAt(root*2,b*15,'triangle',.05,t);oscAt(root*3,b*15,'sine',.03,t);oscAt(root*2*Math.pow(2,3/12)*1,b*15,'sine',.025,t)}
+  if(st%2===0){const k=SCL[(st*2+bar+(st>>3))%5]+(st%8>3?12:0);oscAt(root*4*Math.pow(2,k/12),b*1.6,'triangle',.035,t)}
+  if(lv>=3&&st%4===0)oscAt(root,b*3,'sine',.11,t,root*.98);
+  if(lv>=6&&st%2===1)hatAt(t,.035);
+  if(lv>=6&&st%8===4)oscAt(90,.12,'sine',.12,t,45);
+  if(lv>=10&&st%4===2){const k=SCL[(st>>2)%5];oscAt(root*8*Math.pow(2,k/12),b*1.2,'square',.012,t)}
+}
+function musTick(){
+  if(!ac||muted||S!=='play'||paused||!started||ac.state!=='running')return;
+  if(!mbus){mbus=ac.createGain();mbus.gain.value=.7;mbus.connect(master)}
+  const now=ac.currentTime,b=60/100/2;
+  if(mus.next<now)mus.next=now+.05;
+  while(mus.next<now+.15){musStep(mus.step,mus.next);mus.next+=b;mus.step++}
+}
 function sPick(n){const k=Math.min(n-1,19),f=392*Math.pow(2,(Math.floor(k/5)*12+PENTA[k%5])/12);tone(f,.22,'triangle',.2);tone(f*2,.18,'sine',.07,0,.05);tone(f*1.5,.3,'sine',.06,0,.1)}
 const sNear=()=>{tone(1400,.08,'square',.04);tone(2100,.06,'sine',.04,0,.04)};
 const sDie=()=>{tone(300,.6,'sawtooth',.12,50);tone(80,.5,'sine',.25,35);noise(.5,.25,1200)};
@@ -193,7 +214,7 @@ function start(m){
   rng=mulberry(m==='daily'?hashStr('ttona-'+runDate):(Math.random()*4294967296)>>>0);
   me={x:A/2,y:A/2,vx:0,vy:0};tgt=null;ghosts=[];cur=[];loopN=1;loopT=0;started=false;score=0;nears=0;marks=[];hist=[];
   parts=[];floats=[];waves=[];trauma=0;stop=0;killer=null;eraser=null;paused=false;flash=0;pop=0;
-  orb=nextOrb(me);limit=calcLimit();S='play';
+  orb=nextOrb(me);limit=calcLimit();S='play';mus.step=0;mus.next=0;
   wave(me.x,me.y,C.me,10,60,.5,4);sStart();
   show(null);hud();cv.focus({preventScroll:true});
 }
@@ -210,6 +231,7 @@ function completeLoop(){
   wave(g.rec[0],g.rec[1],C.past,6,46,.6,3);
   floats.push({x:orb.x,y:orb.y-24,t:0,txt:'+'+fmt(pts),c:C.star,big:1});
   sPick(loopN);
+  if(loopN%12===0){wave(300,300,C.star,60,260,1.1,8);floats.push({x:300,y:280,t:0,txt:'한 바퀴 완성!',c:C.star,big:1});tone(660,.5,'triangle',.14);tone(990,.6,'triangle',.1,0,.12)}
   loopN++;loopT=0;cur=[];limit=calcLimit();
   orb=nextOrb(orb);
   let e={x:60+rng()*(A-120),y:60+rng()*(A-120)};
@@ -345,8 +367,9 @@ function update(){
 let SC=1;const SP={};
 function mk(w,h){const c=document.createElement('canvas');c.width=Math.max(2,Math.ceil(w));c.height=Math.max(2,Math.ceil(h||w));return c}
 function rrp(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+const VR=R*1.22;
 function bodySprite(base,light,dark,rim,line,ghost){
-  const r=R*SC,p=4*SC,c=mk(2*(r+p)),g=c.getContext('2d'),o=r+p;
+  const r=VR*SC,p=4*SC,c=mk(2*(r+p)),g=c.getContext('2d'),o=r+p;
   const gr=g.createRadialGradient(o-r*.38,o-r*.45,r*.06,o,o,r*1.02);
   gr.addColorStop(0,light);gr.addColorStop(.52,base);gr.addColorStop(1,dark);
   g.beginPath();g.arc(o,o,r,0,TAU);g.fillStyle=gr;g.fill();
@@ -407,16 +430,41 @@ function buildSprites(){
   SP.gMe=glowSprite('255,236,200',80,.16);SP.gMint=glowSprite('111,240,192',60,.4);
   SP.gPast=glowSprite('255,107,87',26,.35);SP.gEye=glowSprite('255,246,224',5,.9);SP.gRed=glowSprite('255,75,58',90,.3);
 }
+let bgStatic=null,bgGear=null;
 function drawBg(){
   const w=innerWidth,h=innerHeight,d=Math.min(2,devicePixelRatio||1);
-  bgc.width=w*d;bgc.height=h*d;bx.setTransform(d,0,0,d,0,0);
+  bgc.width=w*d;bgc.height=h*d;
+  bgStatic=mk(w*d,h*d);const bx=bgStatic.getContext('2d');bx.setTransform(d,0,0,d,0,0);
   const r=stage.getBoundingClientRect(),cxs=r.left+r.width/2,cys=r.top+r.height/2;
   const gr=bx.createRadialGradient(cxs,cys,0,cxs,cys,Math.max(w,h)*.8);
   gr.addColorStop(0,'#14444d');gr.addColorStop(.45,'#0a272d');gr.addColorStop(1,'#040f12');bx.fillStyle=gr;bx.fillRect(0,0,w,h);
   const rnd=mulberry(99);
   for(let i=0;i<w*h/2600;i++){const x=rnd()*w,y=rnd()*h,s=rnd();bx.fillStyle=`rgba(255,${235+s*20|0},${200+s*55|0},${.15+s*.55})`;bx.beginPath();bx.arc(x,y,.4+s*1.1,0,TAU);bx.fill()}
+  bx.globalCompositeOperation='lighter';
+  const neb=[[111,240,192],[255,200,58],[255,107,87],[80,170,220]];
+  for(let i=0;i<46;i++){const c=neb[i%4],x=rnd()*w,y=rnd()*h,rr=60+rnd()*Math.max(w,h)*.22,gr2=bx.createRadialGradient(x,y,0,x,y,rr);gr2.addColorStop(0,`rgba(${c},${.012+rnd()*.025})`);gr2.addColorStop(1,`rgba(${c},0)`);bx.fillStyle=gr2;bx.fillRect(x-rr,y-rr,rr*2,rr*2)}
+  bx.globalCompositeOperation='source-over';
   bx.strokeStyle='rgba(255,222,150,.05)';bx.lineWidth=1;
   for(let k=1;k<5;k++){bx.beginPath();bx.arc(cxs,cys,r.width*.5+k*70,0,TAU);bx.stroke()}
+  bgGear={cx:cxs,cy:cys,s:r.width,d};
+  paintBg(0);
+}
+function gear(g,x,y,r,teeth,rot){
+  g.save();g.translate(x,y);g.rotate(rot);g.beginPath();
+  for(let i=0;i<teeth*2;i++){const a=i/(teeth*2)*TAU,rr=i%2?r:r*1.12,a2=(i+1)/(teeth*2)*TAU;g.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);g.lineTo(Math.cos(a2)*rr,Math.sin(a2)*rr)}
+  g.closePath();g.fillStyle='rgba(255,222,150,.03)';g.fill();g.strokeStyle='rgba(255,222,150,.08)';g.lineWidth=2;g.stroke();
+  g.beginPath();g.arc(0,0,r*.62,0,TAU);g.stroke();g.beginPath();g.arc(0,0,r*.14,0,TAU);g.stroke();
+  for(let i=0;i<6;i++){const a=i/6*TAU;g.beginPath();g.moveTo(Math.cos(a)*r*.14,Math.sin(a)*r*.14);g.lineTo(Math.cos(a)*r*.62,Math.sin(a)*r*.62);g.stroke()}
+  g.restore();
+}
+function paintBg(t){
+  if(!bgStatic||!bgGear)return;
+  const g=bx,{cx:x,cy:y,s,d}=bgGear;
+  g.setTransform(1,0,0,1,0,0);g.drawImage(bgStatic,0,0);g.setTransform(d,0,0,d,0,0);
+  const R1=s*.42,R2=s*.26;
+  gear(g,x-s*.5-R1*.35,y-s*.18,R1,28,t*.05);
+  gear(g,x-s*.5-R1*.35+R1*1.05+R2*.95*0,y-s*.18-R1-R2*.2,R2,18,-t*.05*28/18);
+  gear(g,x+s*.52+R2*.6,y+s*.3,R2*1.3,22,-t*.04);
 }
 
 /* ---------- 그리기 ---------- */
@@ -449,6 +497,13 @@ function eyes(lx,ly,r,kind,b){
       cx.fillStyle='#fff6e0';cx.beginPath();cx.arc(x+lx*r*.06,y+ly*r*.06,r*.11,0,TAU);cx.fill();
     }
   }
+}
+function hands(r,t,col,frozen){
+  cx.save();cx.translate(0,-r+.5);cx.strokeStyle=col;cx.lineCap='round';
+  const a1=frozen?t:t*1.2,a2=frozen?t*3:t*.15;
+  cx.lineWidth=1.8;cx.beginPath();cx.moveTo(0,0);cx.lineTo(Math.sin(a1)*8,-Math.abs(Math.cos(a1))*8-2);cx.stroke();
+  cx.lineWidth=2.4;cx.beginPath();cx.moveTo(0,0);cx.lineTo(Math.sin(a2)*5,-Math.abs(Math.cos(a2))*5-1.5);cx.stroke();
+  cx.fillStyle=col;cx.beginPath();cx.arc(0,0,2,0,TAU);cx.fill();cx.restore();
 }
 function ghostLook(g){const j=g.i>0?g.i-1:0,dx=g.x-g.rec[j*2],dy=g.y-g.rec[j*2+1],l=Math.hypot(dx,dy);return l>.01?{x:dx/l,y:dy/l}:{x:0,y:1}}
 function star(x,y,r,rot,fill){cx.beginPath();for(let i=0;i<10;i++){const a=rot+i*Math.PI/5-Math.PI/2,rr=i%2?r*.45:r;cx.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}cx.closePath();cx.fillStyle=fill;cx.fill()}
@@ -491,14 +546,15 @@ function clockHands(frac,loops,t){
 function drawPlayer(x,y,sc){
   const sp=SPD*DT,v=Math.hypot(me.vx,me.vy)/sp,ang=Math.atan2(me.vy,me.vx);
   if(hist.length>6){const pts=[x,y+2];for(let i=2;i<hist.length;i+=2)pts.push(hist[i],hist[i+1]+2);ribbon(pts,4.2,'#e8941a',.95);ribbon(pts,2.4,'#ffd45c',.95)}
-  shadow(x,y,R*sc,.4);
+  shadow(x,y,VR*sc,.4);
   cx.save();cx.translate(x,y);
   const k=Math.min(.2,v*.16),pp=pop>0?easeBack(1-pop):1;
   cx.rotate(ang);cx.scale(1+k,1-k*.8);cx.rotate(-ang);
   if(pop>0){const q=Math.sin(pop*Math.PI)*.22;cx.scale(1+q,1-q)}
   cx.scale(sc,sc);
   spr(SP.me,0,0);
-  eyes(lastLook.x,lastLook.y,R,S==='dying'?'dead':'me',blink);
+  eyes(lastLook.x,lastLook.y,VR,S==='dying'?'dead':'me',blink);
+  hands(VR,tick*DT,'#5a2d0c');
   cx.restore();
   return pp;
 }
@@ -509,14 +565,14 @@ function drawGhost(g,n,idx){
   if(g.i-from>2){const pts=[];for(let k=g.i;k>=from;k--)pts.push(g.rec[k*2],g.rec[k*2+1]+2);ribbon(pts,3.6,'#ff6b57',.4*fl)}
   for(const back of [8,4]){const j=g.i-back;if(j>0){cx.globalAlpha=.16*fl;spr(SP.past,g.rec[j*2],g.rec[j*2+1],.9)}}
   cx.globalAlpha=1;
-  shadow(g.x,g.y,R,.28*fl);
+  shadow(g.x,g.y,VR,.28*fl);
   add(SP.gPast,g.x,g.y,1,.8*fl);
   cx.globalAlpha=fl;spr(SP.past,g.x,g.y);
-  cx.save();cx.translate(g.x,g.y);eyes(lk.x,lk.y,R,'past',0);cx.restore();
+  cx.save();cx.translate(g.x,g.y);eyes(lk.x,lk.y,VR,'past',0);hands(VR,g.id*.7,'rgba(90,15,8,.8)',true);cx.restore();
   cx.globalAlpha=1;
   if(safe){cx.setLineDash([3,4]);cx.strokeStyle='rgba(255,180,160,.8)';cx.lineWidth=1.5;cx.beginPath();cx.arc(g.x,g.y,R+4,tick*.05,tick*.05+TAU);cx.stroke();cx.setLineDash([])}
   if(tick-g.born<30){const e=(tick-g.born)/30;cx.strokeStyle=`rgba(255,107,87,${1-e})`;cx.lineWidth=3;cx.beginPath();cx.arc(g.x,g.y,R+e*16,0,TAU);cx.stroke()}
-  cx.globalAlpha=safe?.6:.95;badge(String(g.id),g.x,g.y-R-10);cx.globalAlpha=1;
+  cx.globalAlpha=safe?.6:.95;badge(String(g.id),g.x,g.y-VR-14);cx.globalAlpha=1;
 }
 function drawGame(){
   const tt=tick*DT,frac=started?1-loopT/limit:1,hurry=S==='play'&&started&&frac<.25;
@@ -525,10 +581,16 @@ function drawGame(){
   if(eraser&&S==='play')add(SP.gMint,eraser.x,eraser.y,1,.7+.3*Math.sin(tt*4));
   if(hurry)add(SP.gRed,orb.x,orb.y,1,.5+.5*Math.sin(tt*16));
   clockHands(1-frac,loopN-1,tt);
+  const lit=(loopN-1)%12,lap=Math.floor((loopN-1)/12);
+  for(let i=0;i<12;i++){const a=-Math.PI/2+i/12*TAU+TAU/24,x=300+Math.cos(a)*205,y=300+Math.sin(a)*205,on=i<lit;
+    if(on)add(SP.gStarS,x,y,.55,.7);
+    cx.save();cx.translate(x,y);cx.rotate(a+Math.PI/2);cx.fillStyle=on?C.star:'rgba(255,222,150,.14)';cx.beginPath();cx.moveTo(0,-6);cx.lineTo(4,0);cx.lineTo(0,6);cx.lineTo(-4,0);cx.closePath();cx.fill();
+    if(on){cx.strokeStyle='#8a4f00';cx.lineWidth=1;cx.stroke()}cx.restore()}
+  if(lap>0)txt(`${lap}바퀴`,300,326,'rgba(255,222,150,.55)',14);
   // 현재 경로: 다음 판의 과거의 내가 될 길
   if(cur.length>6){cx.setLineDash([2,7]);cx.lineCap='round';cx.strokeStyle='rgba(255,241,214,.32)';cx.lineWidth=2.5;cx.beginPath();cx.moveTo(cur[0],cur[1]);for(let i=2;i<cur.length;i+=2)cx.lineTo(cur[i],cur[i+1]);cx.stroke();cx.setLineDash([])}
   // 순간이동 착지점 + 루프 시작 직후 최근 분신 경로
-  for(const g of ghosts){if(S==='play'&&g.n-g.i<30&&g.n>40){const e=1-(g.n-g.i)/30;cx.setLineDash([3,4]);cx.strokeStyle=`rgba(255,107,87,${.4+.5*e})`;cx.lineWidth=2;cx.beginPath();cx.arc(g.rec[0],g.rec[1],R+3+6*(1-e),0,TAU);cx.stroke();cx.setLineDash([])}}
+  for(const g of ghosts){if(S==='play'&&g.n-g.i<22&&g.n>40){const e=1-(g.n-g.i)/22;cx.setLineDash([3,4]);cx.strokeStyle=`rgba(255,107,87,${.4+.5*e})`;cx.lineWidth=2;cx.beginPath();cx.arc(g.rec[0],g.rec[1],R+3+6*(1-e),0,TAU);cx.stroke();cx.setLineDash([])}}
   if(S==='play'&&ghosts.length&&loopT<GRACE){const g=ghosts[ghosts.length-1];cx.globalAlpha=.35*(1-loopT/GRACE);cx.strokeStyle=C.past;cx.lineWidth=4;cx.lineCap='round';cx.lineJoin='round';cx.beginPath();cx.moveTo(g.rec[0],g.rec[1]);for(let k=1;k<g.n;k++)cx.lineTo(g.rec[k*2],g.rec[k*2+1]);cx.stroke();cx.globalAlpha=1}
   if(killer&&S!=='play'){cx.setLineDash([6,6]);cx.strokeStyle=C.past;cx.lineWidth=2.5;cx.globalAlpha=.85;cx.beginPath();cx.moveTo(killer.rec[0],killer.rec[1]);for(let k=1;k<killer.n;k++)cx.lineTo(killer.rec[k*2],killer.rec[k*2+1]);cx.stroke();cx.setLineDash([]);cx.globalAlpha=1}
   // 잊기 모래시계
@@ -607,7 +669,7 @@ let last=performance.now(),acc=0,ft=0,fn=0;
 function frame(t){
   const dt=(t-last)/1000;acc+=Math.min(.1,dt);last=t;ft+=dt;fn++;
   while(acc>=DT){update();acc-=DT}
-  draw();requestAnimationFrame(frame);
+  musTick();draw();if(!reduce&&fn%3===0)paintBg(tick*DT);requestAnimationFrame(frame);
 }
 
 /* ---------- 입력 ---------- */
