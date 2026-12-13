@@ -25,12 +25,13 @@ header{width:100%;max-width:820px;display:flex;align-items:center;gap:10px;paddi
 .sc span{font-size:12px;opacity:.8;font-weight:600}
 .tok{display:none;height:30px;padding:0 9px 0 7px;gap:3px;border-radius:999px;background:#ff6b5e;color:#fff;align-items:center;flex:none;box-shadow:0 2px 0 #b8322a;font-weight:800;font-size:15px}
 .tok.on{display:flex}.tok svg{width:16px;height:16px}
-.ad{position:absolute;left:50%;top:12px;z-index:2;display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);background:linear-gradient(135deg,#fffaf0,#ffe6a8);border:2px solid #f2b13b;border-radius:18px;padding:7px 16px 7px 7px;box-shadow:0 10px 26px rgba(80,40,0,.28),0 0 0 4px rgba(255,194,58,.25);pointer-events:none;transform:translateX(-50%);animation:adIn 2.8s cubic-bezier(.2,1.4,.4,1) both;transition:opacity .15s;text-align:left}
+.ad{position:absolute;left:50%;top:12px;z-index:2;display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);background:linear-gradient(135deg,#fffaf0,#ffe6a8);border:2px solid #f2b13b;border-radius:18px;padding:7px 16px 7px 7px;box-shadow:0 10px 26px rgba(80,40,0,.28),0 0 0 4px rgba(255,194,58,.25);pointer-events:none;transform:translateX(-50%);animation:adIn .3s cubic-bezier(.2,1.4,.4,1) both;transition:opacity .25s,transform .35s;text-align:left}
 .ad canvas{width:56px;height:56px;flex:none;border-radius:12px;background:radial-gradient(circle at 50% 40%,#fff,#ffe1a0)}
 .ad small{display:block;font-size:11px;font-weight:800;color:#b5521f;letter-spacing:.5px}
 .ad b{display:block;font-size:16px;line-height:1.2;font-weight:900;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ad span{display:inline-block;margin-top:2px;background:var(--ink);color:var(--gold);border-radius:8px;padding:1px 8px;font-size:12px;font-weight:800}
-@keyframes adIn{0%{opacity:0;transform:translate(-50%,-24px) scale(.9)}10%{opacity:1;transform:translate(-50%,0) scale(1)}86%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-10px)}}
+@keyframes adIn{0%{opacity:0;transform:translate(-50%,-24px) scale(.9)}100%{opacity:1;transform:translate(-50%,0) scale(1)}}
+.ad.out{opacity:0!important;transform:translate(-50%,-10px)}
 .pop{animation:pop .28s cubic-bezier(.3,1.8,.5,1)}
 @keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.22)}100%{transform:scale(1)}}
 .ib{width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.12);display:grid;place-items:center;padding:0;flex:none;cursor:pointer;color:var(--cream)}
@@ -286,7 +287,7 @@ const SPONSORS=[
 ];
 const MAXHP=3;
 for(const sp of SPONSORS)if(sp.img){const im=new Image();im.onload=()=>{sp.im=im};im.src=sp.img}
-const sponsorEvent=(type,sp)=>{try{dispatchEvent(new CustomEvent('ttona:sponsor',{detail:{type,id:sp.id,loop:loopN,mode}}))}catch(e){}};
+const sponsorEvent=(type,sp)=>{if(type==='show'||type==='take')adLog(sp,type);try{dispatchEvent(new CustomEvent('ttona:sponsor',{detail:{type,id:sp.id,loop:loopN,mode}}))}catch(e){}};
 function drawDrum(g){
   g.save();g.rotate(-.55);g.lineJoin='round';
   g.fillStyle='#fff6e6';g.strokeStyle='#7a4a1e';g.lineWidth=1.6;
@@ -338,9 +339,49 @@ function adToast(sp,by){
   const el=$('#ad'),c=$('#adC'),g=c.getContext('2d');el.style.top=by<200?'auto':'';el.style.bottom=by<200?'12px':'';
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,112,112);g.setTransform(2.2,0,0,2.2,56,60);drawProduct(g,sp);
   $('#adB').textContent=sp.brand;$('#adN').textContent=sp.name;$('#adE').textContent=sp.tag;
-  el.classList.remove('hide');el.style.animation='none';void el.offsetWidth;el.style.animation='';
-  clearTimeout(adToast.t);adToast.t=setTimeout(()=>el.classList.add('hide'),2800);
+  if(adS)adClose(true);
+  el.classList.remove('hide','out');el.style.opacity='';el.style.animation='none';void el.offsetWidth;el.style.animation='';
+  adS={sp,vis:0,age:0,near:false};
 }
+/* 알림 카드 시간: 고정 2.8초 대신 '실제로 보인 시간' 기준.
+   가려지지 않고 보인 시간이 1.6초가 되면 닫는다(광고 표준 1초 이상 노출 충족, 상품명·효과 한 번 읽기에 충분).
+   카드 밑에 위협이 지나가 흐려진 시간·멈춤 시간은 세지 않고, 아무리 길어도 플레이 3.5초면 닫는다. */
+const AD_VIEW=1.6,AD_MAX=3.5;let adS=null;
+function adTick(dt){
+  if(!adS||paused||document.hidden)return;
+  adS.age+=dt;if(!adS.near)adS.vis+=dt;
+  if(adS.vis>=AD_VIEW||adS.age>=AD_MAX)adClose();
+}
+function adClose(now){
+  const el=$('#ad'),a=adS;adS=null;adLog(a.sp,'view',a.vis);
+  if(now){el.classList.add('hide');return}
+  el.classList.add('out');clearTimeout(adClose.t);adClose.t=setTimeout(()=>{if(!adS)el.classList.add('hide')},360);
+}
+/* 광고 집계: 이 기기에 누적하고, 페이지에 저장소가 있으면 ads/<보는 사람> 문서 한 장에 맞춰 둔다. */
+let adStat=store.get('ttona.ads',null);if(!adStat||typeof adStat!=='object')adStat={};
+let adRef=null,adBusy=false,adDirty=false;
+function adLog(sp,type,vis){
+  const d=today(),o=adStat[sp.id]||(adStat[sp.id]={show:0,take:0,viewable:0,viewMs:0,days:{}}),dd=o.days[d]||(o.days[d]={show:0,take:0,viewable:0});
+  if(type==='view'){o.viewMs+=Math.round(vis*1000);if(vis>=1){o.viewable++;dd.viewable++}}else{o[type]++;dd[type]++}
+  store.set('ttona.ads',adStat);adDirty=true;adSync();
+}
+async function adSync(){
+  if(!adRef||adBusy||!adDirty)return;adBusy=true;adDirty=false;
+  try{await adRef.set({stat:JSON.parse(JSON.stringify(adStat)),at:new Date().toISOString()})}catch(e){adDirty=true}
+  adBusy=false;if(adDirty)setTimeout(adSync,3000);
+}
+(async()=>{try{
+  if(!window.claude||!claude.use)return;
+  const db=await claude.use('db'),u=await claude.use('user');if(!db||!u)return;
+  const id=await u.id();if(!id)return;const ref=db.doc('ads/'+id),snap=await ref.get();
+  if(snap.metadata&&snap.metadata.fromCache)return;
+  // 다른 기기에서 쌓인 값과 합친다: 항목마다 큰 쪽을 남긴다
+  const srv=snap.exists&&snap.data().stat||{};
+  for(const k in srv){const a=srv[k],b=adStat[k];if(!b){adStat[k]=JSON.parse(JSON.stringify(a));continue}
+    for(const f of ['show','take','viewable','viewMs'])b[f]=Math.max(b[f]||0,a[f]||0);
+    for(const d in a.days||{}){const x=a.days[d],y=b.days[d]||(b.days[d]={show:0,take:0,viewable:0});for(const f of ['show','take','viewable'])y[f]=Math.max(y[f]||0,x[f]||0)}}
+  store.set('ttona.ads',adStat);adRef=ref;adDirty=true;adSync();
+}catch(e){}})();
 function takeGbox(){
   const b=gbox,sp=b.sp;gbox=null;
   const p=Math.round(50*mult());score+=p;
@@ -358,7 +399,7 @@ function start(m){
   au();mode=m;runDate=today();seedStr=m==='daily'?'ttona-'+runDate:'c'+Math.random();drag=null;keys={};bestBroken=false;
   if(m==='daily'){if(daily.date!==runDate){daily.date=runDate;daily.best=0;daily.loops=0;daily.tries=0;daily.first=-1}daily.tries++;firstTry=daily.first<0;if(firstTry)daily.first=0;store.set('ttona.daily',daily)}
   me={x:A/2,y:A/2,vx:0,vy:0};lastLook={x:0,y:1};tgt=null;ghosts=[];cur=[];loopN=1;loopT=0;started=false;score=0;nears=0;marks=[];hist=[];
-  parts=[];floats=[];waves=[];trauma=0;stop=0;killer=null;eraser=null;paused=false;flash=0;pop=0;rewind=0;gbox=null;chain=0;$('#ad').classList.add('hide');dry=null;lapBanner=0;graceN=GRACE;
+  parts=[];floats=[];waves=[];trauma=0;stop=0;killer=null;eraser=null;paused=false;flash=0;pop=0;rewind=0;gbox=null;chain=0;if(adS)adClose(true);$('#ad').classList.add('hide');dry=null;lapBanner=0;graceN=GRACE;
   orbHist=[];orb=genOrb(me,1).p;orbHist.push(orb);light={x:orb.x,y:orb.y,fx:orb.x,fy:orb.y,t:1};limit=calcLimit();S='play';mus.step=0;mus.next=0;
   P=palAt(0);dirtyFloor=true;drawBg();
   wave(me.x,me.y,C.ink,10,60,.5,3);sStart();
@@ -484,7 +525,7 @@ function dailyInfo(){
   $('#dailyInfo').textContent=on?`· 오늘 ${fmt(daily.best)}점`:(daily.last===yesterday()&&daily.streak>0?`· ${daily.streak}일 연속 이어가기`:'');
 }
 function pause(on){if(S!=='play')return;paused=on;show(on?'#ovPause':null);$('#pauseB').setAttribute('aria-label',on?'계속하기':'멈춤');if(on)$('#bResume').focus({preventScroll:true});else cv.focus({preventScroll:true})}
-function toMenu(){S='title';gbox=null;$('#ad').classList.add('hide');killer=null;ghosts=[];parts=[];waves=[];floats=[];score=0;loopN=1;P=palAt(0);dirtyFloor=true;drawBg();show('#ovTitle');hud();dailyInfo();$('#bPlay').focus({preventScroll:true})}
+function toMenu(){S='title';gbox=null;if(adS)adClose(true);$('#ad').classList.add('hide');killer=null;ghosts=[];parts=[];waves=[];floats=[];score=0;loopN=1;P=palAt(0);dirtyFloor=true;drawBg();show('#ovTitle');hud();dailyInfo();$('#bPlay').focus({preventScroll:true})}
 
 /* ---------- 시뮬레이션 ---------- */
 function placeGhosts(){
@@ -612,6 +653,8 @@ function paintFloor(){
   dirtyFloor=false;
 }
 function buildSprites(){
+  SP.shd=(()=>{const c=mk(48),g=c.getContext('2d');g.fillStyle='rgba(30,15,30,.6)';g.beginPath();g.ellipse(24,24,21.8,21.8,0,0,TAU);g.fill();return c})();
+  for(const g of ghosts){g.sA=g.sS=null}
   SP.me=heroSprite();SP.ink=inkSprite(false);SP.inkS=inkSprite(true);SP.star=starSprite();
   SP.gStar=glowSprite('255,200,58',160,.42);SP.gStarS=glowSprite('255,220,120',40,.9);SP.gRed=glowSprite('255,77,61',22,.55);SP.gSm=glowSprite('255,246,224',6,.9);
   dirtyFloor=true;lightKey='';
@@ -634,18 +677,20 @@ function add(s,x,y,sc,a){cx.globalCompositeOperation='lighter';cx.globalAlpha=a=
 function shadow(x,y,r,a,lx,ly){
   const dx=x-lx,dy=y-ly,d=Math.hypot(dx,dy)||1,len=clamp(d*.05,5,22)*P.shL;
   cx.save();cx.translate(x+dx/d*len*.6,y+dy/d*len*.6+r*.25);cx.rotate(Math.atan2(dy,dx));
-  cx.fillStyle=`rgba(30,15,30,${P.shA*(a==null?1:a)*1.4})`;cx.beginPath();cx.ellipse(0,0,r+len*.6,r*.78,0,0,TAU);cx.fill();cx.restore();
+  // 미리 그린 타원 한 장을 늘려 그린다(매번 경로를 래스터하지 않음)
+  const w=r+len*.6,h=r*.78;cx.globalAlpha=Math.min(1,P.shA*(a==null?1:a)*1.4/.6);cx.drawImage(SP.shd,-w*1.1,-h*1.1,w*2.2,h*2.2);cx.globalAlpha=1;cx.restore();
 }
 function ribbon(pts,w0,col,alpha){
   if(pts.length<6)return;const L=[],Rr=[],n=pts.length/2;
   for(let i=0;i<n;i++){const a=Math.max(0,i-1),b=Math.min(n-1,i+1),dx=pts[b*2]-pts[a*2],dy=pts[b*2+1]-pts[a*2+1],l=Math.hypot(dx,dy)||1,w=w0*(1-i/(n-1))+.3,nx=-dy/l*w,ny=dx/l*w;L.push(pts[i*2]+nx,pts[i*2+1]+ny);Rr.push(pts[i*2]-nx,pts[i*2+1]-ny)}
   cx.globalAlpha=alpha;cx.fillStyle=col;cx.beginPath();cx.moveTo(L[0],L[1]);for(let i=2;i<L.length;i+=2)cx.lineTo(L[i],L[i+1]);for(let i=Rr.length-2;i>=0;i-=2)cx.lineTo(Rr[i],Rr[i+1]);cx.closePath();cx.fill();cx.globalAlpha=1;
 }
-function hands(r,a1,a2,col){
-  cx.save();cx.translate(0,-r+.5);cx.strokeStyle=col;cx.lineCap='round';
-  cx.lineWidth=2;cx.beginPath();cx.moveTo(0,0);cx.lineTo(Math.sin(a1)*8,-Math.abs(Math.cos(a1))*8-2);cx.stroke();
-  cx.lineWidth=2.6;cx.beginPath();cx.moveTo(0,0);cx.lineTo(Math.sin(a2)*5,-Math.abs(Math.cos(a2))*5-1.5);cx.stroke();
-  cx.fillStyle=col;cx.beginPath();cx.arc(0,0,2.1,0,TAU);cx.fill();cx.restore();
+function hands(r,a1,a2,col,c){
+  c=c||cx;
+  c.save();c.translate(0,-r+.5);c.strokeStyle=col;c.lineCap='round';
+  c.lineWidth=2;c.beginPath();c.moveTo(0,0);c.lineTo(Math.sin(a1)*8,-Math.abs(Math.cos(a1))*8-2);c.stroke();
+  c.lineWidth=2.6;c.beginPath();c.moveTo(0,0);c.lineTo(Math.sin(a2)*5,-Math.abs(Math.cos(a2))*5-1.5);c.stroke();
+  c.fillStyle=col;c.beginPath();c.arc(0,0,2.1,0,TAU);c.fill();c.restore();
 }
 function eyes(lx,ly,r,kind,b){
   const ex=lx*r*.3,ey=ly*r*.25-r*.1,px=-ly,py=lx,sc=1+wide*.35;
@@ -686,6 +731,12 @@ function drawPlayer(x,y,sc,look,vx,vy,hs,dead,t){
   hands(VR,t*1.2,t*.15,C.meLine);
   cx.restore();
 }
+function ghostSprite(g,safe){
+  // 몸통+시곗바늘을 유령마다 한 번만 그려 둔다(바늘 각도는 루프 번호로 고정)
+  const base=safe?SP.inkS:SP.ink,top=Math.ceil(12*SC),c=mk(base.c.width,base.c.height+top),q=c.getContext('2d'),o=base.c.width/2;
+  q.drawImage(base.c,0,top);q.setTransform(SC,0,0,SC,o,o+top);hands(VR,g.id*.9,g.id*2.3,'rgba(43,35,72,.9)',q);
+  return{c,o,top};
+}
 function drawGhost(g,idx,lap){
   const safe=S==='play'&&(loopT<graceN||g.p<WRAPG||g.ph);
   const lk=(()=>{const dx=g.x-g.rec[g.pi*2],dy=g.y-g.rec[g.pi*2+1],l=Math.hypot(dx,dy);return l>.01?{x:dx/l,y:dy/l}:{x:0,y:1}})();
@@ -695,8 +746,9 @@ function drawGhost(g,idx,lap){
   shadow(g.x,g.y,VR,safe?.4:.8,light.x,light.y);
   if(P.night>.5&&!safe)add(SP.gRed,g.x,g.y,1,.6*P.night);
   const fl=safe?(reduce?.6:.55+.15*Math.sin(tick*.15+idx)):1;
-  cx.globalAlpha=fl;spr(safe?SP.inkS:SP.ink,g.x,g.y);
-  cx.save();cx.translate(g.x,g.y);eyes(lk.x,lk.y,VR,'past',0);hands(VR,g.id*.9,g.id*2.3,'rgba(43,35,72,.9)');cx.restore();
+  const gs=safe?(g.sS||(g.sS=ghostSprite(g,true))):(g.sA||(g.sA=ghostSprite(g,false))),w=gs.c.width/SC,h=gs.c.height/SC;
+  cx.globalAlpha=fl;cx.drawImage(gs.c,g.x-w/2,g.y-gs.o/SC-gs.top/SC,w,h);
+  cx.save();cx.translate(g.x,g.y);eyes(lk.x,lk.y,VR,'past',0);cx.restore();
   cx.globalAlpha=1;
   if(tick-g.born<30){const e=(tick-g.born)/30;cx.strokeStyle=`rgba(255,77,61,${1-e})`;cx.lineWidth=2.5;cx.beginPath();cx.arc(g.x,g.y,VR+e*16,0,TAU);cx.stroke()}
 }
@@ -806,14 +858,15 @@ function draw(){
     // 알림 카드 아래에 내 공이나 그림자가 오면 카드를 거의 투명하게: 위협을 가리지 않는다
     const sr=stage.getBoundingClientRect(),r=ad.getBoundingClientRect(),k=A/sr.width,m=VR+14;
     const x0=(r.left-sr.left)*k-m,x1=(r.right-sr.left)*k+m,y0=(r.top-sr.top)*k-m,y1=(r.bottom-sr.top)*k+m,inR=q=>q.x>x0&&q.x<x1&&q.y>y0&&q.y<y1;
-    let near=inR(me);if(!near)for(const g of ghosts)if(inR(g)){near=true;break}ad.style.opacity=near?'.2':''}}
+    let near=inR(me);if(!near)for(const g of ghosts)if(inR(g)){near=true;break}ad.style.opacity=near?'.2':'';if(adS)adS.near=near}}
   if(S==='play'){const d=$('#dial'),p=started?1-loopT/limit:1;d.style.setProperty('--p',p.toFixed(3));d.classList.toggle('hurry',p<.25)}
 }
 let last=performance.now(),acc=0,ft=0,fn=0,slow=0;
 function frame(t){
   let dt=(t-last)/1000;last=t;if(Math.abs(dt-DT)<.002)dt=DT;
   acc+=Math.min(.1,dt);ft+=dt;fn++;
-  if(S==='play'&&!paused){slow=dt>.026?slow+1:Math.max(0,slow-1);if(slow>60&&dprCap>1){dprCap=dprCap>1.3?1.25:1;lastSz=0;fit();slow=0}}
+  if(S==='play'&&!paused){slow=dt>.026?slow+1:Math.max(0,slow-1);if(slow>60&&dprCap>.75){const d=Math.min(dprCap,devicePixelRatio||1);dprCap=d>1.3?1.25:d>1.05?1:.75;lastSz=0;fit();slow=0}}
+  adTick(Math.min(.1,dt));
   while(acc>=DT-1e-6){update();acc-=DT}
   draw();requestAnimationFrame(frame);
 }
@@ -887,7 +940,7 @@ new ResizeObserver(qfit).observe(document.body);
 addEventListener('resize',qfit);
 if(coarse){$('#foot').textContent='움직이는 그림자 옆을 아슬하게 스치면 보너스 · 손가락을 떼면 멈춰 선다';$('#ctlHint').textContent='화면 아무 데나 드래그해서 움직이기'}
 fit();setMute(muted);hud();dailyInfo();
-window.__ttona={get s(){return{S,loopN,loopT,score,ghosts:ghosts.length,me,orb,eraser,started,paused,limit,rewind,gbox,lap:lapMode()}},get gh(){return ghosts},start,setTgt(x,y){tgt={x,y}},perf(){const r={fps:fn/ft,parts:parts.length};ft=0;fn=0;return r},jump(n){for(let i=0;i<n;i++){me.x=orb.x;me.y=orb.y;cur.push(me.x,me.y,me.x,me.y);completeLoop()}}};
+window.__ttona={get s(){return{S,loopN,loopT,score,ghosts:ghosts.length,me,orb,eraser,started,paused,limit,rewind,gbox,lap:lapMode()}},get gh(){return ghosts},get ads(){return adStat},start,setTgt(x,y){tgt={x,y}},perf(){const r={fps:fn/ft,parts:parts.length};ft=0;fn=0;return r},jump(n){for(let i=0;i<n;i++){me.x=orb.x;me.y=orb.y;cur.push(me.x,me.y,me.x,me.y);completeLoop()}}};
 requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame)});
 }
 </script>
