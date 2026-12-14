@@ -429,7 +429,7 @@ function takeGbox(){
   else{limit+=120;light.fx=light.x;light.fy=light.y;wave(light.x,light.y,C.star,20,200,.7,6)}
   wave(b.x,b.y,C.star,10,90,.5,5);sparks(b.x,b.y,C.star,reduce?6:18,280);shards(b.x,b.y,'#ffd24d',reduce?2:8,200);
   floats.push({x:b.x,y:b.y-34,t:0,txt:`${sp.tag}  +${p}`,gold:1,big:1});
-  trauma=Math.min(1,trauma+.15);pop=1;
+  stop=reduce?0:3;trauma=Math.min(1,trauma+.15);pop=1;
   sfx(t=>{[784,988,1175,1568].forEach((f,i)=>oscAt(f,.22,'triangle',.1,t+i*.05));noiseAt(t,.15,.06,5000,'highpass')});
   adToast(sp,b.y);sponsorEvent('take',sp);live(`${sp.name}. ${sp.tag}`);hud();
 }
@@ -481,7 +481,7 @@ function tryRewind(){
   if(cur.length>=2){me.x=cur[cur.length-2];me.y=cur[cur.length-1]}
   for(const g of ghosts)g.ph=true;
   tgt=drag?{x:me.x,y:me.y}:null;
-  placeGhosts();stop=reduce?0:18;trauma=Math.min(1,trauma+.3);
+  placeGhosts();stop=reduce?0:8;trauma=Math.min(1,trauma+.3);
   wave(me.x,me.y,C.star,40,4,.5,4);wave(me.x,me.y,'#7fd6c8',70,8,.6,3);
   floats.push({x:me.x,y:me.y-30,t:0,txt:'체력 -1 · 되감기!',gold:1,big:1});marks.push('⏪');sRewind();hud();live(`체력을 써서 되감았다. 남은 체력 ${rewind}`);
   return true;
