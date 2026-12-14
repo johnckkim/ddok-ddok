@@ -55,7 +55,7 @@ button:focus-visible{box-shadow:0 0 0 2px var(--night-0),0 0 0 3.5px rgba(255,23
 #cam canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #cv{touch-action:none;cursor:crosshair}
 #cv:focus{outline:none}
-.ov{position:absolute;inset:0;display:flex;border-radius:22px;padding:18px}
+.ov{position:absolute;inset:0;z-index:3;display:flex;border-radius:22px;padding:18px}
 .ov.dim{background:radial-gradient(120% 90% at 50% 45%,rgba(7,5,26,.55),rgba(7,5,26,.86));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);align-items:center;justify-content:center}
 .hide{display:none!important}
 #ovTitle{flex-direction:column;justify-content:space-between;align-items:center;background:linear-gradient(180deg,rgba(7,5,26,0) 40%,rgba(7,5,26,.7))}
@@ -97,6 +97,12 @@ button:focus-visible{box-shadow:0 0 0 2px var(--night-0),0 0 0 3.5px rgba(255,23
 .meta b small{font:500 12px var(--f-ui);color:var(--cream-2);margin-left:3px}
 .marks{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;max-width:220px;margin:0}
 .marks i{width:6px;height:6px;border-radius:50%;background:var(--gold)}.marks i.m{background:#ff9f43}.marks i.l{background:var(--coral)}.marks i.r{background:#7fd6c8}.marks i.x{background:#ff4d5e;box-shadow:0 0 6px #ff4d5e}.marks i.t{background:#8a84b0}
+.goal{width:100%;display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.goal p{margin:0;display:flex;justify-content:space-between;gap:8px;font:600 13px/1.3 var(--f-ui);color:var(--cream-2)}
+.goal p b{color:var(--cream);font-weight:600}.goal p span{color:var(--gold-hi);white-space:nowrap;font-variant-numeric:tabular-nums}
+.goal .bar{position:relative;height:6px;border-radius:3px;background:rgba(255,244,223,.12);overflow:hidden}
+.goal .bar i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:linear-gradient(90deg,var(--gold),var(--gold-hi));transition:width .9s var(--ease) .35s}
+.goal .bar i.was{background:rgba(246,195,91,.45);transition:none}
 .tip{color:var(--mute);font:500 13px/1.55 var(--f-ui);margin:0;max-width:340px}
 .tip b{color:var(--gold-hi);font-weight:600}
 .big{font:600 36px/1.1 var(--f-display);margin:0;letter-spacing:-.02em}
@@ -163,6 +169,7 @@ textarea{width:100%;font:13px/1.4 var(--f-ui);background:rgba(0,0,0,.35);color:v
         <p class="score" id="oScore">0</p>
         <p class="sub" id="oSub"></p>
       </div>
+      <div class="goal hide" id="oGoal" style="--i:2"><p><b id="oGoalT"></b><span id="oGoalN"></span></p><div class="bar"><i class="was" id="oGoalW"></i><i id="oGoalB"></i></div></div>
       <div class="meta" style="--i:2"><span id="oLoops"></span><span id="oNears"></span><span id="oBest"></span></div>
       <button class="btn pri" id="bAgain" style="--i:3">한 판 더</button>
       <div class="row" style="--i:4"><button class="btn sec" id="bCopy">결과 복사</button><i aria-hidden="true">·</i><button class="btn sec" id="bMenu">처음으로</button></div>
@@ -496,7 +503,7 @@ function die(g){
 function gameOver(){
   S='over';
   let isBest=false,dNew=false,unlocked=null;
-  const before=scarf();
+  const before=scarf(),loops0=best.loops;
   if(mode==='classic'){isBest=score>best.score;if(isBest||loopN-1>best.loops){best={score:Math.max(score,best.score),loops:Math.max(loopN-1,best.loops)};store.set('ttona.best',best)}}
   else{
     const t=runDate,yd=new Date(runDate+'T00:00');yd.setDate(yd.getDate()-1);if(daily.last!==t)daily.streak=daily.last===ymd(yd)?daily.streak+1:1;daily.last=t;
@@ -520,10 +527,23 @@ function gameOver(){
   let tip=TIPS[Object.keys(TIPS)[(Math.random()*10)|0]];
   if(killer&&killer.p<WRAPG+12)tip=TIPS.wrap;else if(killer&&killer.n>300)tip=TIPS.straight;else if(!killer)tip=TIPS.light;else if(loopN>=10&&stats.total<6)tip=TIPS.lap;
   $('#oTip').innerHTML=tip;
+  goalBar(loops0);
   $('#oText').classList.add('hide');$('#bCopy').textContent='결과 복사';
   portrait();show('#ovOver');hud();dailyInfo();countUp($('#oScore'),score);
   live(`${$('#oCause').textContent}. ${fmt(score)}점, 루프 ${loopN-1}`);
   setTimeout(()=>{if(S==='over')$('#bAgain').focus({preventScroll:true})},60);
+}
+/* 다음 목표: 결과 화면에서 '다음 해금까지 얼마 남았나'를 막대로 보여 준다(이번 판에 늘어난 만큼 차오름) */
+function goalBar(loops0){
+  const el=$('#oGoal'),now=best.loops,nx=SCARVES.find(x=>x.at>now);
+  if(!nx){el.classList.add('hide');return}
+  const pv=SCARVES.filter(x=>x.at<=now).pop(),span=nx.at-pv.at,f=v=>Math.max(0,Math.min(1,(v-pv.at)/span))*100;
+  $('#oGoalT').textContent=`다음 해금 · ${nx.n} 목도리`;
+  $('#oGoalN').textContent=`${nx.at-now}루프 남음`;
+  const w=$('#oGoalW'),b=$('#oGoalB');w.style.width=f(Math.max(loops0,pv.at))+'%';
+  b.style.transition='none';b.style.width=w.style.width;void b.offsetWidth;b.style.transition='';b.style.width=f(now)+'%';
+  if(reduce)b.style.transition='none';
+  el.classList.remove('hide');
 }
 function portrait(){
   const c=$('#por'),g=c.getContext('2d'),k=c.width/A;
