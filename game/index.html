@@ -276,24 +276,35 @@ const sTick=()=>sfx(t=>oscAt(1000,.035,'square',.03,t));
 const sStart=()=>sfx(t=>{oscAt(523,.1,'triangle',.12,t);oscAt(784,.16,'triangle',.12,t+.08)});
 const sRewind=()=>sfx(t=>{oscAt(900,.45,'sine',.14,t,220);oscAt(1350,.45,'sine',.06,t,330)});
 const sLap=()=>sfx(t=>{[523,659,784,1047].forEach((f,i)=>oscAt(f,.5,'triangle',.11,t+i*.09))});
-const SCL=[0,3,5,7,10],PROG=[0,8,3,10],BEAT=60/100/2;
-const mus={next:0,step:0};
+/* 바퀴마다 다른 테마(조성·빠르기·진행·선율 방향), 남은 시간 25% 아래면 긴급 모드(빨라지고 심장 박동·하이햇·조밀한 선율) */
+const MTH=[
+  {key:0,bpm:100,prog:[0,8,3,10],scl:[0,3,5,7,10],dir:1},   // 보통: 단조 5음, 차분
+  {key:2,bpm:116,prog:[0,5,7,3],scl:[0,2,4,7,9],dir:1},     // 빨리감기: 밝은 장조 5음, 경쾌
+  {key:-3,bpm:92,prog:[0,10,8,7],scl:[0,1,5,7,8],dir:-1}    // 거꾸로: 어두운 음계, 선율이 내려감
+];
+const mus={next:0,step:0,th:MTH[0]};
+const urgency=()=>S==='play'&&started&&limit>0?clamp(1-(limit-loopT)/limit,0,1):0;
+const hurryOn=()=>urgency()>.75;
+const beatLen=()=>60/mus.th.bpm/2*(hurryOn()?.78:1);
 function musStep(st,t){
-  const lv=ghosts.length,bar=Math.floor(st/16)%4,root=110*Math.pow(2,PROG[bar]/12);
-  if(st%16===0){oscAt(root*2,BEAT*15,'triangle',.05,t,0,mbus);oscAt(root*3,BEAT*15,'sine',.03,t,0,mbus);oscAt(root*2*Math.pow(2,3/12),BEAT*15,'sine',.025,t,0,mbus)}
-  if(st%2===0){const k=SCL[(st*2+bar+(st>>3))%5]+(st%8>3?12:0);oscAt(root*4*Math.pow(2,k/12),BEAT*1.6,'triangle',.035,t,0,mbus)}
-  if(lv>=3&&st%4===0)oscAt(root,BEAT*3,'sine',.11,t,root*.98,mbus);
-  if(lv>=6&&st%2===1)noiseAt(t,.05,.035,7000,'highpass',mbus);
+  if(st%16===0)mus.th=MTH[lapMode()]||MTH[0];
+  const th=mus.th,B=beatLen(),hz=hurryOn(),lv=ghosts.length,bar=Math.floor(st/16)%4,root=110*Math.pow(2,(th.key+th.prog[bar])/12),sc=th.scl;
+  if(st%16===0){oscAt(root*2,B*15,'triangle',.05,t,0,mbus);oscAt(root*3,B*15,'sine',.03,t,0,mbus);oscAt(root*2*Math.pow(2,sc[1]/12),B*15,'sine',.025,t,0,mbus)}
+  if(hz||st%2===0){const i=((st*2+bar+(st>>3))%5+5)%5,k=sc[th.dir>0?i:4-i]+(st%8>3?12:0);oscAt(root*4*Math.pow(2,k/12),B*(hz?1.1:1.6),'triangle',hz?.03:.035,t,0,mbus)}
+  if((lv>=3||hz)&&st%4===0)oscAt(root,B*3,'sine',.11,t,root*.98,mbus);
+  if((lv>=6&&st%2===1)||hz)noiseAt(t,.04,hz?.03:.035,7000,'highpass',mbus);
   if(lv>=6&&st%8===4)oscAt(90,.12,'sine',.12,t,45,mbus);
-  if(lv>=10&&st%4===2){const k=SCL[(st>>2)%5];oscAt(root*8*Math.pow(2,k/12),BEAT*1.2,'square',.012,t,0,mbus)}
+  if(lv>=10&&st%4===2){const k=sc[(st>>2)%5];oscAt(root*8*Math.pow(2,k/12),B*1.2,'square',.012,t,0,mbus)}
+  if(hz&&st%4===0){oscAt(62,.16,'sine',.2,t,40,mbus);oscAt(58,.14,'sine',.14,t+B*.9,38,mbus)}   // 두근-두근
+  if(hz&&urgency()>.88&&st%2===1)oscAt(root*2,B*.8,'square',.014,t,0,mbus);                       // 마지막 순간 맥박
 }
 setInterval(()=>{
   if(!ac||muted||S!=='play'||paused||!started||ac.state!=='running')return;
   const now=ac.currentTime;
-  if(!mus.next){mus.next=now+.05;mus.step=0}
-  if(mus.next<now-.1){const skip=Math.ceil((now-mus.next)/BEAT);mus.next+=skip*BEAT;mus.step+=skip}
+  if(!mus.next){mus.next=now+.05;mus.step=0;mus.th=MTH[lapMode()]||MTH[0]}
+  if(mus.next<now-.1){const b=beatLen(),skip=Math.ceil((now-mus.next)/b);mus.next+=skip*b;mus.step+=skip}
   if(mus.next<now)mus.next=now+.02;
-  while(mus.next<now+.3){musStep(mus.step,mus.next);mus.next+=BEAT;mus.step++}
+  while(mus.next<now+.3){musStep(mus.step,mus.next);mus.next+=beatLen();mus.step++}
 },50);
 function setMute(m){muted=m;store.set('ttona.mute',m);if(master)master.gain.setValueAtTime(m?0:1,ac.currentTime);$('#mWave').style.display=m?'none':'';$('#mX').style.display=m?'':'none';$('#mute').setAttribute('aria-pressed',String(m))}
 
@@ -1010,7 +1021,7 @@ new ResizeObserver(qfit).observe(document.body);
 addEventListener('resize',qfit);
 if(coarse){$('#ctlHint').innerHTML='화면 아무 데나 드래그해서 이끌기 · 손을 떼면 멈춘다<br>그림자 옆을 아슬하게 스치면 보너스'}
 fit();setMute(muted);hud();dailyInfo();
-window.__ttona={get s(){return{S,loopN,loopT,score,ghosts:ghosts.length,me,orb,eraser,started,paused,limit,rewind,gbox,lap:lapMode()}},get gh(){return ghosts},get ads(){return adStat},start,setTgt(x,y){tgt={x,y}},perf(){const r={fps:fn/ft,parts:parts.length};ft=0;fn=0;return r},jump(n){for(let i=0;i<n;i++){me.x=orb.x;me.y=orb.y;cur.push(me.x,me.y,me.x,me.y);completeLoop()}}};
+window.__ttona={get mu(){return{u:urgency(),th:MTH.indexOf(mus.th),hz:hurryOn()}},au,get s(){return{S,loopN,loopT,score,ghosts:ghosts.length,me,orb,eraser,started,paused,limit,rewind,gbox,lap:lapMode()}},get gh(){return ghosts},get ads(){return adStat},start,setTgt(x,y){tgt={x,y}},perf(){const r={fps:fn/ft,parts:parts.length};ft=0;fn=0;return r},jump(n){for(let i=0;i<n;i++){me.x=orb.x;me.y=orb.y;cur.push(me.x,me.y,me.x,me.y);completeLoop()}}};
 requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame)});
 }
 </script>
