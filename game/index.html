@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>또나</title>
 <meta name="claude:search" content="또나는 방금 전 내 움직임이 그림자가 되어 끝없이 반복되는 한 손 아케이드 웹게임이다. 별이 해처럼 판을 비추고, 별을 먹을 때마다 그 루프의 길이 먹색 그림자 분신으로 굳어 다시 돌며, 그림자에 닿으면 끝난다. 사암 해시계 판 위에서 새벽·한낮·노을·밤이 12루프마다 한 바퀴 돌고, 바퀴마다 과거가 빨라지거나 거꾸로 흐른다. 오늘의 루프 일일 도전, 되감기, 판마다 다른 경로 초상화를 갖춘 타임루프 회피 게임이다.">
@@ -103,6 +104,21 @@ button:focus-visible{box-shadow:0 0 0 2px var(--night-0),0 0 0 3.5px rgba(255,23
 .goal .bar{position:relative;height:6px;border-radius:3px;background:rgba(255,244,223,.12);overflow:hidden}
 .goal .bar i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:linear-gradient(90deg,var(--gold),var(--gold-hi));transition:width .9s var(--ease) .35s}
 .goal .bar i.was{background:rgba(246,195,91,.45);transition:none}
+/* 레벨 목표 카드: 레벨마다 목표 3개, 다 채우면 레벨 업 */
+.lvc{width:100%;display:flex;flex-direction:column;gap:7px;text-align:left}
+.lvc .lh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:600 12.5px/1.3 var(--f-ui);color:var(--cream-2)}
+.lvc .lh b{font:700 16px/1.1 var(--f-display);color:var(--gold-hi)}
+.lvc .lh span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.lvc ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.lvc li{display:flex;align-items:center;gap:9px;font:500 13.5px/1.35 var(--f-ui);color:var(--cream);word-break:keep-all}
+.lvc li i{flex:0 0 16px;height:16px;border-radius:50%;border:1.5px solid rgba(255,244,223,.35)}
+.lvc li.ok{color:var(--cream-2)}
+.lvc li.ok i{border-color:var(--gold);background:var(--gold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.2 5.3l1.9 1.9 3.8-4.3' fill='none' stroke='%232A1A05' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/11px no-repeat}
+.lvc li.fresh i{animation:pop .5s var(--ease) .45s both;box-shadow:0 0 12px rgba(246,195,91,.7)}
+.lvc li em{margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums;color:var(--gold-hi);font-size:12px;white-space:nowrap}
+#tLv{padding:10px 12px;border-radius:14px;background:rgba(7,5,26,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid rgba(255,244,223,.08)}
+@media(max-height:720px){#por{width:64px!important;height:64px!important}#oGoal{display:none}.lvc{gap:4px}.lvc ul{gap:3px}.lvc li{font-size:12.5px}.lvc li i{flex-basis:14px;height:14px}#ovOver .tip{display:none}}
+.lvc .up{align-self:center;padding:5px 14px;border-radius:999px;background:linear-gradient(90deg,var(--gold),var(--gold-hi));color:var(--gold-ink);font:700 13px/1.3 var(--f-ui);box-shadow:0 0 22px rgba(246,195,91,.45);animation:pop .6s var(--ease) .2s both}
 .tip{color:var(--mute);font:500 13px/1.55 var(--f-ui);margin:0;max-width:340px}
 .tip b{color:var(--gold-hi);font-weight:600}
 .big{font:600 36px/1.1 var(--f-display);margin:0;letter-spacing:-.02em}
@@ -150,7 +166,8 @@ textarea{width:100%;font:13px/1.4 var(--f-ui);background:rgba(0,0,0,.35);color:v
       <p>별이 해다. 방금의 나는 그림자가 된다.</p>
     </div>
     <div class="panel">
-      <div class="rules">
+      <div class="lvc" id="tLv"></div>
+      <div class="rules" id="tRules">
         <div><svg viewBox="0 0 30 30"><path d="M15 3l3.6 7.6 8.2 1-6 5.7 1.5 8.2L15 21.6 7.7 25.5l1.5-8.2-6-5.7 8.2-1z" fill="#F6C35B"/></svg>별을 먹으면<br>루프 끝</div>
         <div><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="9" fill="#FF7A85" opacity=".9"/><circle cx="15" cy="15" r="13" fill="none" stroke="#FF7A85" stroke-opacity=".35" stroke-width="1.5"/></svg>방금의 내 길이<br>그림자로 돈다</div>
         <div><svg viewBox="0 0 30 30"><rect x="5" y="9" width="20" height="12" rx="3.5" fill="#7fd6c8"/><rect x="15" y="9" width="10" height="12" rx="3" fill="#FFF4DF"/></svg>지우개로<br>그림자 지우기</div>
@@ -169,6 +186,7 @@ textarea{width:100%;font:13px/1.4 var(--f-ui);background:rgba(0,0,0,.35);color:v
         <p class="score" id="oScore">0</p>
         <p class="sub" id="oSub"></p>
       </div>
+      <div class="lvc" id="oLv" style="--i:2"></div>
       <div class="goal hide" id="oGoal" style="--i:2"><p><b id="oGoalT"></b><span id="oGoalN"></span></p><div class="bar"><i class="was" id="oGoalW"></i><i id="oGoalB"></i></div></div>
       <div class="meta" style="--i:2"><span id="oLoops"></span><span id="oNears"></span><span id="oBest"></span></div>
       <button class="btn pri" id="bAgain" style="--i:3">한 판 더</button>
@@ -255,6 +273,72 @@ if(typeof stats.nears!=='number')stats.nears=0;if(!stats.ago||typeof stats.ago!=
 /* ---------- 꾸밈 해금: 최고 루프에 따라 목도리 색 ---------- */
 const SCARVES=[{at:0,c:'#f2a93b',n:'금빛'},{at:12,c:'#ef6f8a',n:'노을빛'},{at:24,c:'#5aa9e6',n:'새벽하늘빛'},{at:36,c:'rainbow',n:'무지개'}];
 const scarf=()=>{let s=SCARVES[0];for(const x of SCARVES)if(best.loops>=x.at)s=x;return s};
+/* ---------- 레벨: 알토스 어드벤처식 '레벨마다 목표 3개' + 서브웨이 서퍼식 점수 배율 보상 ----------
+   한 판 목표(c 없음)는 그 판 안에서 채워야 하고, 누적 목표(c:1)는 여러 판에 걸쳐 쌓인다.
+   목표는 판 도중에 채우는 순간 저장되고, 레벨 업은 판이 끝날 때 결과 화면에서 일어난다. */
+const GK={
+  loops:{t:n=>`한 판에 루프 ${n}개`},score:{t:n=>`한 판에 ${fmt(n)}점`},nears:{t:n=>`한 판에 아슬 ${n}번`},
+  erase:{t:n=>`한 판에 그림자 ${n}개 지우기`},gbox:{t:n=>`한 판에 보급 상자 ${n}개`},gold:{t:n=>`시간 절반 넘게 남기고 루프 ${n}번`},
+  lap:{t:n=>n<2?'빨리감기 바퀴(13루프)까지 가기':'거꾸로 바퀴(25루프)까지 가기'},norew:{t:n=>`그림자에 한 번도 안 닿고 루프 ${n}개`},
+  daily:{t:()=>'오늘의 루프 한 판 하기',c:1},total:{t:n=>`모두 합쳐 루프 ${n}개`,c:1}
+};
+const LVT=[null,
+  [['loops',3],['nears',1],['gold',2]],[['loops',5],['erase',1],['total',15]],[['score',1500],['nears',3],['daily',1]],
+  [['gbox',1],['loops',8],['gold',4]],[['erase',2],['score',3000],['total',40]],[['loops',10],['nears',6],['norew',8]],
+  [['lap',1],['gbox',2],['gold',6]],[['score',6000],['erase',3],['total',80]],[['loops',15],['nears',10],['daily',1]],
+  [['norew',10],['gbox',3],['gold',9]],[['score',10000],['erase',4],['total',150]],[['loops',20],['nears',14],['gold',12]],
+  [['norew',14],['gbox',4],['daily',1]],[['lap',2],['score',15000],['total',250]],[['loops',26],['nears',18],['erase',6]]];
+function goalsOf(L){
+  L=Math.max(1,Math.floor(L)||1);if(L<LVT.length)return LVT[L];const k=L-LVT.length;
+  return [[['loops',Math.min(40,27+k)],['gold',Math.min(24,13+k)],['total',300+k*60]],
+          [['score',Math.min(60000,17500+k*2500)],['erase',Math.min(10,6+(k>>1))],['daily',1]],
+          [['nears',Math.min(36,19+k)],['gbox',Math.min(6,4+(k>>2))],['norew',Math.min(30,15+k)]]][k%3];
+}
+const RANKS=[[1,'별 줍는 아이'],[5,'별지기'],[10,'밤길잡이'],[15,'새벽지기'],[20,'시간 여행자'],[25,'루프의 주인']];
+const rankOf=L=>{let r=RANKS[0][1];for(const[a,n]of RANKS)if(L>=a)r=n;return r};
+const lvMul=L=>Math.min(3,1+.1*(L-1));
+let LV=(v=>{const a3=(x,b)=>Array.isArray(x)&&x.length===3?x.map(n=>b?(n?1:0):Math.max(0,Math.floor(+n)||0)):[0,0,0];
+  return v&&typeof v==='object'?{lv:Math.max(1,Math.floor(+v.lv)||1),d:a3(v.d,1),p:a3(v.p,0)}:{lv:1,d:[0,0,0],p:[0,0,0]}})(store.get('ttona.lv',null));
+let RS={erase:0,gbox:0,rew:0,norew:0},runNew=[0,0,0];
+function goalVal(i){
+  const[k]=goalsOf(LV.lv)[i];
+  switch(k){case'loops':return loopN-1;case'score':return score;case'nears':return nears;case'erase':return RS.erase;case'gbox':return RS.gbox;
+    case'gold':return marks.filter(m=>m==='🟨').length;case'lap':return lapOf(loopN);case'norew':return RS.rew?RS.norew:loopN-1;
+    case'total':case'daily':return LV.p[i]}
+  return 0;
+}
+function goalCheck(){
+  if(S!=='play'&&S!=='over')return;
+  const G=goalsOf(LV.lv),got=[];
+  G.forEach(([k,n],i)=>{if(LV.d[i]||GK[k].c&&S==='play')return;if(goalVal(i)>=n){LV.d[i]=1;runNew[i]=1;got.push(GK[k].t(n))}});
+  if(!got.length)return;store.set('ttona.lv',LV);
+  if(S==='play'){got.forEach((t,j)=>floats.push({x:300,y:92+j*28,t:0,txt:`목표 달성 · ${t}`,gold:1}));
+    live(`${$('#live').textContent} 목표 달성: ${got.join(', ')}.`);
+    sfx(t=>{[659,880,1319].forEach((f,j)=>oscAt(f,.3,'triangle',.09,t+j*.07))})}
+}
+/* 판이 끝날 때: 누적 목표를 쌓고, 셋 다 채웠으면 레벨 업 */
+function goalFinish(){
+  const G=goalsOf(LV.lv);
+  G.forEach(([k],i)=>{if(LV.d[i])return;if(k==='total')LV.p[i]+=loopN-1;if(k==='daily'&&mode==='daily')LV.p[i]+=1});
+  goalCheck();
+  const shown={lv:LV.lv,d:LV.d.slice(),p:LV.p.slice(),nw:runNew.slice()};
+  let up=0;if(LV.d.every(Boolean)){LV={lv:LV.lv+1,d:[0,0,0],p:[0,0,0]};up=LV.lv}
+  store.set('ttona.lv',LV);return{shown,up};
+}
+function lvHTML(L,d,p,nw){
+  return '<ul>'+goalsOf(L).map(([k,n],i)=>`<li class="${d[i]?'ok':''}${nw&&nw[i]?' fresh':''}"><i>${d[i]?'<span class="sr">완료</span>':''}</i><span>${GK[k].t(n)}</span>${GK[k].c&&!d[i]&&n>1?`<em>${fmt(Math.min(p[i],n))}/${fmt(n)}</em>`:''}</li>`).join('')+'</ul>';
+}
+function renderTitleLv(){
+  const el=$('#tLv');if(!el)return;
+  el.innerHTML=`<p class="lh"><b>레벨 ${LV.lv} · ${rankOf(LV.lv)}</b><span>무한 루프 점수 ×${lvMul(LV.lv).toFixed(1)}</span></p>`+lvHTML(LV.lv,LV.d,LV.p);
+  $('#tRules').classList.toggle('hide',LV.lv>2);
+}
+function renderOverLv(f){
+  const{shown,up}=f,el=$('#oLv');
+  el.innerHTML=(up?`<p class="up">레벨 업! 레벨 ${up} · ${rankOf(up)} · 무한 루프 점수 ×${lvMul(up).toFixed(1)}</p>`:'')+
+    (up?`<p class="lh"><b>레벨 ${up} 새 목표</b><span>0/3</span></p>`+lvHTML(up,LV.d,LV.p)
+       :`<p class="lh"><b>레벨 ${shown.lv} 목표</b><span>${shown.d.filter(Boolean).length}/3</span></p>`+lvHTML(shown.lv,shown.d,shown.p,shown.nw));
+}
 const scarfCol=t=>{const s=scarf();return s.c==='rainbow'?`hsl(${(t*60)%360},85%,60%)`:s.c};
 
 /* ---------- 소리: 효과음 + 절차 생성 음악 ---------- */
@@ -313,7 +397,7 @@ const lapOf=n=>Math.floor((n-1)/12);
 const lapMode=()=>{const l=lapOf(loopN);return l===0?0:l===1?1:l===2?2:(l%2?1:2)}; // 0 보통, 1 빨리감기, 2 거꾸로
 const LAPNAME=['','과거가 빨라진다','과거가 거꾸로 흐른다'];
 const calcLimit=()=>Math.max(275,390-(loopN-1)*5);
-const mult=()=>1+.15*(loopN-1);
+const mult=()=>(1+.15*(loopN-1))*(mode==='classic'?lvMul(LV.lv):1);
 
 /* ---------- 별·지우개 위치 ---------- */
 function rngFor(n){return mode==='daily'?mulberry(hashStr(seedStr+':'+n)):Math.random}
@@ -441,7 +525,7 @@ async function adSync(){
   store.set('ttona.ads',adStat);adRef=ref;adDirty=true;adSync();
 }catch(e){}})();
 function takeGbox(){
-  const b=gbox,sp=b.sp;gbox=null;
+  const b=gbox,sp=b.sp;gbox=null;RS.gbox++;
   const p=Math.round(50*mult());score+=p;
   if(sp.kind==='drum'){rewind=Math.min(MAXHP,rewind+1);wave(b.x,b.y,'#ff6b5e',8,70,.5,4)}
   else{limit+=120;light.fx=light.x;light.fy=light.y;wave(light.x,light.y,C.star,20,200,.7,6)}
@@ -449,7 +533,7 @@ function takeGbox(){
   floats.push({x:b.x,y:b.y-34,t:0,txt:`${sp.tag}  +${p}`,gold:1,big:1});
   stop=reduce?0:3;trauma=Math.min(1,trauma+.15);pop=1;
   sfx(t=>{[784,988,1175,1568].forEach((f,i)=>oscAt(f,.22,'triangle',.1,t+i*.05));noiseAt(t,.15,.06,5000,'highpass')});
-  adToast(sp,b.y);sponsorEvent('take',sp);live(`${sp.name}. ${sp.tag}`);hud();
+  adToast(sp,b.y);sponsorEvent('take',sp);live(`${sp.name}. ${sp.tag}`);hud();goalCheck();
 }
 
 /* ---------- 게임 흐름 ---------- */
@@ -457,7 +541,7 @@ function start(m){
   au();mode=m;runDate=today();seedStr=m==='daily'?'ttona-'+runDate:'c'+Math.random();drag=null;keys={};bestBroken=false;
   if(m==='daily'){if(daily.date!==runDate){daily.date=runDate;daily.best=0;daily.loops=0;daily.tries=0;daily.first=-1}daily.tries++;firstTry=daily.first<0;if(firstTry)daily.first=0;store.set('ttona.daily',daily)}
   me={x:A/2,y:A/2,vx:0,vy:0};lastLook={x:0,y:1};tgt=null;ghosts=[];cur=[];loopN=1;loopT=0;started=false;score=0;nears=0;marks=[];hist=[];
-  parts=[];floats=[];waves=[];trauma=0;stop=0;killer=null;eraser=null;paused=false;flash=0;pop=0;rewind=0;gbox=null;chain=0;if(adS)adClose(true);$('#ad').classList.add('hide');dry=null;lapBanner=0;graceN=GRACE;
+  parts=[];floats=[];waves=[];trauma=0;stop=0;killer=null;eraser=null;paused=false;flash=0;pop=0;rewind=0;gbox=null;chain=0;RS={erase:0,gbox:0,rew:0,norew:0};runNew=[0,0,0];if(adS)adClose(true);$('#ad').classList.add('hide');dry=null;lapBanner=0;graceN=GRACE;
   orbHist=[];orb=genOrb(me,1).p;orbHist.push(orb);light={x:orb.x,y:orb.y,fx:orb.x,fy:orb.y,t:1};limit=calcLimit();S='play';mus.step=0;mus.next=0;
   P=palAt(0);dirtyFloor=true;drawBg();
   wave(me.x,me.y,C.star,10,60,.5,3);sStart();
@@ -491,11 +575,11 @@ function completeLoop(){
     live(`${lap+1}번째 바퀴. ${LAPNAME[lapMode()]}. 체력이 하나 늘었다`);
   }else live(`${loopN}루프`);
   P=palAt((loopN-1)%12);dirtyFloor=true;drawBg();
-  placeGhosts();hud(true);
+  placeGhosts();hud(true);goalCheck();
 }
 function tryRewind(){
   if(!rewind)return false;
-  rewind--;const back=Math.min(loopT-1,90);loopT-=back;cur.length=Math.max(2,loopT*2);
+  if(!RS.rew)RS.norew=loopN-1;RS.rew++;rewind--;const back=Math.min(loopT-1,90);loopT-=back;cur.length=Math.max(2,loopT*2);
   if(cur.length>=2){me.x=cur[cur.length-2];me.y=cur[cur.length-1]}
   for(const g of ghosts)g.ph=true;
   tgt=drag?{x:me.x,y:me.y}:null;
@@ -539,9 +623,10 @@ function gameOver(){
   if(killer&&killer.p<WRAPG+12)tip=TIPS.wrap;else if(killer&&killer.n>300)tip=TIPS.straight;else if(!killer)tip=TIPS.light;else if(loopN>=10&&stats.total<6)tip=TIPS.lap;
   $('#oTip').innerHTML=tip;
   goalBar(loops0);
+  const lvF=goalFinish();renderOverLv(lvF);if(lvF.up)sLap();
   $('#oText').classList.add('hide');$('#bCopy').textContent='결과 복사';
   portrait();show('#ovOver');hud();dailyInfo();countUp($('#oScore'),score);
-  live(`${$('#oCause').textContent}. ${fmt(score)}점, 루프 ${loopN-1}`);
+  live(`${$('#oCause').textContent}. ${fmt(score)}점, 루프 ${loopN-1}`+(lvF.up?`. 레벨 업, 레벨 ${lvF.up}`:''));
   setTimeout(()=>{if(S==='over')$('#bAgain').focus({preventScroll:true})},60);
 }
 /* 다음 목표: 결과 화면에서 '다음 해금까지 얼마 남았나'를 막대로 보여 준다(이번 판에 늘어난 만큼 차오름) */
@@ -592,6 +677,7 @@ function hud(bump){
   if(S==='title'){$('#dial').style.setProperty('--p','1');$('#dial').classList.remove('hurry')}
 }
 function dailyInfo(){
+  renderTitleLv();
   const t=today(),on=daily.date===t&&daily.best>0;
   $('#dailyInfo').textContent=on?`· 오늘 ${fmt(daily.best)}점`:(daily.last===yesterday()&&daily.streak>0?`· ${daily.streak}일 연속 이어가기`:'');
 }
@@ -627,7 +713,7 @@ function step(){
     if(d>NEAR+24)g.nr=false;
     if(d<NEAR&&!g.nr&&mv){
       g.nr=true;nears++;chain=tick-lastNear<90?Math.min(4,chain+1):1;lastNear=tick;
-      const p=Math.round(30*mult()*chain);score+=p;
+      const p=Math.round(30*mult()*chain);score+=p;goalCheck();
       floats.push({x:me.x,y:me.y-28,t:0,txt:chain>1?`아슬 ×${chain}  +${p}`:`아슬! +${p}`,gold:1});
       sparks((me.x+g.x)/2,(me.y+g.y)/2,C.star,reduce?4:8+chain*2,260);
       trauma=Math.min(1,trauma+.08);wide=1;sNear(chain);hud();
@@ -637,7 +723,7 @@ function step(){
   if(eraser&&dist(me,eraser)<PICK){
     const g=ghosts.shift();
     if(g){shards(g.x,g.y,'#7fd6c8',reduce?4:14,220);wave(g.x,g.y,'#7fd6c8',8,80,.6,4);floats.push({x:g.x,y:g.y-26,t:0,txt:`루프 ${g.id}의 그림자를 지웠다`})}
-    wave(eraser.x,eraser.y,C.star,10,60,.45,3);trauma=Math.min(1,trauma+.18);sErase();eraser=null;hud();
+    wave(eraser.x,eraser.y,C.star,10,60,.45,3);trauma=Math.min(1,trauma+.18);sErase();eraser=null;RS.erase++;hud();goalCheck();
   }
   if(gbox&&dist(me,gbox)<PICK+6)takeGbox();
   loopT++;
