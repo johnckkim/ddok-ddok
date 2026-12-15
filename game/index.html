@@ -106,6 +106,9 @@ button:focus-visible{box-shadow:0 0 0 2px var(--night-0),0 0 0 3.5px rgba(255,23
 .goal .bar i.was{background:rgba(246,195,91,.45);transition:none}
 /* 레벨 목표 카드: 레벨마다 목표 3개, 다 채우면 레벨 업 */
 .lvc{width:100%;display:flex;flex-direction:column;gap:7px;text-align:left}
+.chal{width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:rgba(246,195,91,.14);border:1px solid rgba(246,195,91,.45)}
+.chal p{flex:1;margin:0;display:flex;flex-direction:column;text-align:left;font:600 15px/1.3 var(--f-ui)}
+.chal small{color:var(--mute);font-size:12px}.chal .btn{width:auto;flex:none;padding-inline:18px}
 .lvc .lh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:600 12.5px/1.3 var(--f-ui);color:var(--cream-2)}
 .lvc .lh b{font:700 16px/1.1 var(--f-display);color:var(--gold-hi)}
 .lvc .lh span{white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -172,6 +175,7 @@ textarea{width:100%;font:13px/1.4 var(--f-ui);background:rgba(0,0,0,.35);color:v
         <div><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="9" fill="#FF7A85" opacity=".9"/><circle cx="15" cy="15" r="13" fill="none" stroke="#FF7A85" stroke-opacity=".35" stroke-width="1.5"/></svg>방금의 내 길이<br>그림자로 돈다</div>
         <div><svg viewBox="0 0 30 30"><rect x="5" y="9" width="20" height="12" rx="3.5" fill="#7fd6c8"/><rect x="15" y="9" width="10" height="12" rx="3" fill="#FFF4DF"/></svg>지우개로<br>그림자 지우기</div>
       </div>
+      <div class="chal hide" id="tChal"><p id="tChalT"></p><button class="btn pri" id="bChal">도전 받기</button></div>
       <button class="btn pri" id="bPlay">시작하기</button>
       <button class="btn sec" id="bDaily">오늘의 루프 <small id="dailyInfo"></small></button>
       <p class="hint" id="ctlHint">마우스로 이끌기 · 방향키/WASD · Esc 멈춤 · M 소리<br>그림자 옆을 아슬하게 스치면 보너스</p>
@@ -308,7 +312,7 @@ function goalVal(i){
   return 0;
 }
 function goalCheck(){
-  if(S!=='play'&&S!=='over')return;
+  if(S!=='play'&&S!=='over'||mode==='chal')return;
   const G=goalsOf(LV.lv),got=[];
   G.forEach(([k,n],i)=>{if(LV.d[i]||GK[k].c&&S==='play')return;if(goalVal(i)>=n){LV.d[i]=1;runNew[i]=1;got.push(GK[k].t(n))}});
   if(!got.length)return;store.set('ttona.lv',LV);
@@ -318,6 +322,7 @@ function goalCheck(){
 }
 /* 판이 끝날 때: 누적 목표를 쌓고, 셋 다 채웠으면 레벨 업 */
 function goalFinish(){
+  if(mode==='chal')return{shown:{lv:LV.lv,d:LV.d.slice(),p:LV.p.slice(),nw:[0,0,0]},up:0};
   const G=goalsOf(LV.lv);
   G.forEach(([k],i)=>{if(LV.d[i])return;if(k==='total')LV.p[i]+=loopN-1;if(k==='daily'&&mode==='daily')LV.p[i]+=1});
   goalCheck();
@@ -531,22 +536,52 @@ const calcLimit=()=>Math.max(275,390-(loopN-1)*5);
 const mult=()=>(1+.15*(loopN-1))*(mode==='classic'?lvMul(LV.lv):1);
 
 /* ---------- 별·지우개 위치 ---------- */
-function rngFor(n){return mode==='daily'?mulberry(hashStr(seedStr+':'+n)):Math.random}
+function rngFor(n){return mode!=='classic'?mulberry(hashStr(seedStr+':'+n)):Math.random}
+/* ---------- 도전장: 내 판의 별 위치·루프별 시간을 링크에 담아 친구가 같은 별 순서로 겨룬다 ----------
+   #c= 뒤 base64url 바이트: [판 2][루프 수 2][점수 4][씨앗 4][별 (루프+1)×2 (0~255로 줄인 x,y)][루프별 시간 루프×1 (0.1초)]
+   [루프별 다음 코스 루프×4: 지우개 x,y · 상자 x,y, 없으면 255,255]. 링크는 남이 고칠 수 있으니 받을 때 별 간격·점수 상한을 검사한다. */
+let CH=null,splits=[],course=[],runMul=1;
+const b64u=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function chalEncode(){
+  const N=Math.min(loopN-1,200);if(N<1)return '';
+  const pts=Math.round(score/runMul),sd=hashStr(seedStr)>>>0,q=v=>Math.round(v/A*255),a=[2,N&255,N>>8,pts&255,(pts>>>8)&255,(pts>>>16)&255,(pts>>>24)&255,sd&255,(sd>>>8)&255,(sd>>>16)&255,(sd>>>24)&255];
+  for(let i=0;i<=N;i++){const o=orbHist[i];a.push(Math.round(o.x/A*255),Math.round(o.y/A*255))}
+  for(let i=0;i<N;i++)a.push(splits[i]|0);
+  for(let i=0;i<N;i++){const[e,b]=course[i]||[];a.push(e?q(e.x):255,e?q(e.y):255,b?q(b.x):255,b?q(b.y):255)}
+  return location.origin+location.pathname+'#c='+b64u(a);
+}
+function chalDecode(h){
+  try{
+    const m=/[#&]c=([A-Za-z0-9_-]+)/.exec(h||'');if(!m)return null;
+    const b=atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),a=[...b].map(c=>c.charCodeAt(0));
+    if(a[0]!==2)return null;const N=a[1]|a[2]<<8;
+    if(N<1||N>200||a.length!==11+(N+1)*2+N+N*4)return null;
+    const p=(a[3]|a[4]<<8|a[5]<<16|a[6]<<24)>>>0,sd=(a[7]|a[8]<<8|a[9]<<16|a[10]<<24)>>>0,orbs=[],t=[];
+    for(let i=0;i<=N;i++)orbs.push({x:clamp(a[11+i*2]/255*A,60,A-60),y:clamp(a[12+i*2]/255*A,60,A-60)});
+    for(let i=0,c=0;i<N;i++){c+=a[11+(N+1)*2+i];t.push(c)}
+    let pv={x:A/2,y:A/2};for(const o of orbs){if(dist(o,pv)<150)return null;pv=o}
+    if(p>N*(1+.15*N)*3000+20000)return null;
+    const k=11+(N+1)*2+N,u=(x,y,lo,hi)=>x===255&&y===255?null:{x:clamp(x/255*A,lo,A-lo),y:clamp(y/255*A,hi,A-hi)},c=[];
+    for(let i=0;i<N;i++){const j=k+i*4;c.push([u(a[j],a[j+1],60,60),u(a[j+2],a[j+3],50,70)])}
+    return{N,p,sd,orbs,t,c};
+  }catch(e){return null}
+}
 function pathClear(p){let m=1e9;for(const g of ghosts)for(let i=0;i<g.n;i+=6){const d=Math.hypot(p.x-g.rec[i*2],p.y-g.rec[i*2+1]);if(d<m)m=d}return m}
 let orbHist=[],firstTry=false;
 function genOrb(prev,n){
   const r=rngFor(n);let bestP=null,bs=-1,fallback=null;
+  if(mode==='chal'&&CH&&CH.orbs[n-1])return{p:CH.orbs[n-1],r};
   for(let i=0;i<60;i++){
     const p={x:60+r()*(A-120),y:60+r()*(A-120)};
     if(dist(p,prev)<230)continue;
-    if(mode==='daily'){if(orbHist.every(o=>dist(p,o)>=60))return{p,r};continue}
+    if(mode!=='classic'){if(orbHist.every(o=>dist(p,o)>=60))return{p,r};continue}
     if(!fallback)fallback=p;
     const s=pathClear(p);if(s>=45)return{p,r};if(s>bs){bs=s;bestP=p}
   }
   return{p:bestP||fallback||{x:clamp(A-prev.x,60,A-60),y:clamp(A-prev.y,60,A-60)},r};
 }
 function genEraser(r,o,prev){
-  for(let i=0;i<30;i++){const e={x:60+r()*(A-120),y:60+r()*(A-120)};if(dist(e,o)>=110&&dist(e,prev)>=90&&(mode==='daily'||pathClear(e)>=30))return e}
+  for(let i=0;i<30;i++){const e={x:60+r()*(A-120),y:60+r()*(A-120)};if(dist(e,o)>=110&&dist(e,prev)>=90&&(mode!=='classic'||pathClear(e)>=30))return e}
   const f={x:A-o.x,y:A-o.y};return dist(f,prev)>=90?f:null;
 }
 
@@ -669,7 +704,7 @@ function takeGbox(){
 
 /* ---------- 게임 흐름 ---------- */
 function start(m){
-  au();mode=m;runDate=today();seedStr=m==='daily'?'ttona-'+runDate:'c'+Math.random();drag=null;keys={};bestBroken=false;
+  if(m==='chal'&&!CH)m='classic';if(m!=='chal')CH=null;au();mode=m;runDate=today();seedStr=m==='daily'?'ttona-'+runDate:m==='chal'?'k'+CH.sd:'c'+Math.random();splits=[];course=[];runMul=m==='classic'?lvMul(LV.lv):1;if(m==='chal'&&/[#&]c=/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);drag=null;keys={};bestBroken=false;
   if(m==='daily'){if(daily.date!==runDate){daily.date=runDate;daily.best=0;daily.loops=0;daily.tries=0;daily.first=-1}daily.tries++;firstTry=daily.first<0;if(firstTry)daily.first=0;store.set('ttona.daily',daily)}
   me={x:A/2,y:A/2,vx:0,vy:0};lastLook={x:0,y:1};tgt=null;ghosts=[];cur=[];loopN=1;loopT=0;started=false;score=0;nears=0;marks=[];hist=[];
   parts=[];floats=[];waves=[];trauma=0;stop=0;killer=null;eraser=null;paused=false;flash=0;pop=0;rewind=0;gbox=null;chain=0;RS={erase:0,gbox:0,rew:0,norew:0};runNew=[0,0,0];if(adS)adClose(true);$('#ad').classList.add('hide');dry=null;lapBanner=0;graceN=GRACE;
@@ -688,17 +723,27 @@ function completeLoop(){
   wave(orb.x,orb.y,C.star,14,120,.5,6);sparks(orb.x,orb.y,C.star,reduce?8:22,320);shards(orb.x,orb.y,'#ffd96a',reduce?3:9,240);
   floats.push({x:orb.x,y:orb.y-26,t:0,txt:'+'+fmt(pts),gold:1,big:1});
   sPick(loopN);
+  splits.push(Math.min(255,Math.round(loopT/FPS*10)));
+  if(mode==='chal'&&CH){const i=splits.length;
+    if(i<=CH.N){const me10=splits.reduce((x,y)=>x+y,0),d=(CH.t[i-1]-me10)/10;floats.push({x:300,y:118,t:0,txt:d>=0?`친구보다 ${d.toFixed(1)}초 빠름`:`친구보다 ${(-d).toFixed(1)}초 느림`,col:d>=0?'#8ff0b0':'#ff9aa2'})}
+    if(i===CH.N+1){floats.push({x:300,y:146,t:0,txt:`친구의 ${CH.N}루프를 넘었다`,gold:1,big:1});live(`친구의 ${CH.N}루프 기록을 넘었다`)}}
   const lapDone=loopN%12===0;
   loopN++;loopT=0;cur=[];limit=calcLimit();
   const prev=orb,go=genOrb(prev,loopN);orb=go.p;orbHist.push(orb);
   light={x:prev.x,y:prev.y,fx:prev.x,fy:prev.y,t:0};
-  const cad=loopN>25?2:3,e=genEraser(go.r,orb,prev);
-  eraser=(e&&loopN%cad===1&&ghosts.length>=3)?e:null;
+  const ci=splits.length-1,cc=mode==='chal'&&CH?CH.c[ci]:null;
   gbox=null;
-  if(loopN>=4&&loopN%5===4){
-    let q=genEraser(go.r,orb,prev);if(q&&eraser&&dist(q,eraser)<90)q={x:A-q.x,y:A-q.y};
-    if(q&&dist(q,orb)>=90&&dist(q,prev)>=90){gbox={x:clamp(q.x,50,A-50),y:clamp(q.y,70,A-40),sp:SPONSORS[rewind<MAXHP?0:1]};sponsorEvent('show',gbox.sp)}
+  if(cc){eraser=cc[0]&&{x:cc[0].x,y:cc[0].y};if(cc[1])gbox={x:cc[1].x,y:cc[1].y,sp:SPONSORS[rewind<MAXHP?0:1]}}
+  else{
+    const cad=loopN>25?2:3,e=genEraser(go.r,orb,prev);
+    eraser=(e&&loopN%cad===1&&ghosts.length>=3)?e:null;
+    if(loopN>=4&&loopN%5===4){
+      let q=genEraser(go.r,orb,prev);if(q&&eraser&&dist(q,eraser)<90)q={x:A-q.x,y:A-q.y};
+      if(q&&dist(q,orb)>=90&&dist(q,prev)>=90)gbox={x:clamp(q.x,50,A-50),y:clamp(q.y,70,A-40),sp:SPONSORS[rewind<MAXHP?0:1]};
+    }
   }
+  if(gbox)sponsorEvent('show',gbox.sp);
+  course[ci]=[eraser&&{x:eraser.x,y:eraser.y},gbox&&{x:gbox.x,y:gbox.y}];
   graceN=GRACE;
   if(lapDone){
     const lap=lapOf(loopN);rewind=Math.min(MAXHP,rewind+1);graceN=60;lapBanner=1;
@@ -730,7 +775,8 @@ function gameOver(){
   S='over';
   let isBest=false,dNew=false,unlocked=null;
   const before=scarf(),loops0=best.loops;
-  if(mode==='classic'){isBest=score>best.score;if(isBest||loopN-1>best.loops){best={score:Math.max(score,best.score),loops:Math.max(loopN-1,best.loops)};store.set('ttona.best',best)}}
+  if(mode==='chal'){}
+  else if(mode==='classic'){isBest=score>best.score;if(isBest||loopN-1>best.loops){best={score:Math.max(score,best.score),loops:Math.max(loopN-1,best.loops)};store.set('ttona.best',best)}}
   else{
     const t=runDate,yd=new Date(runDate+'T00:00');yd.setDate(yd.getDate()-1);if(daily.last!==t)daily.streak=daily.last===ymd(yd)?daily.streak+1:1;daily.last=t;
     if(firstTry)daily.first=score;
@@ -742,22 +788,22 @@ function gameOver(){
   stats.total++;stats.nears+=nears;let ago=0;if(killer){ago=loopN-killer.id;stats.ago[ago]=(stats.ago[ago]||0)+1}store.set('ttona.stats',stats);
   let nem='',nc=0;for(const k in stats.ago)if(stats.ago[k]>nc){nc=stats.ago[k];nem=k}
   $('#oCause').innerHTML=killer?`<b>루프 ${killer.id}</b>의 그림자에 닿았다`:'해가 졌다 · 시간 초과';
-  const ref=mode==='daily'?daily.best:best.score;
-  $('#oSub').textContent=(killer?`${ago}루프 전의 너였다.`:'별빛이 다 꺼지기 전에 먹어야 한다.')+((!isBest&&!dNew&&ref>score)?` 최고까지 ${fmt(ref-score)}점.`:'');
+  const ref=mode==='daily'?daily.best:best.score,cw=mode==='chal'&&CH?score>CH.p:false;
+  $('#oSub').textContent=(killer?`${ago}루프 전의 너였다.`:'별빛이 다 꺼지기 전에 먹어야 한다.')+(mode==='chal'&&CH?(cw?` 친구를 ${fmt(score-CH.p)}점 차로 이겼다.`:` 친구를 이기려면 ${fmt(CH.p-score+1)}점 더.`):(!isBest&&!dNew&&ref>score)?` 최고까지 ${fmt(ref-score)}점.`:'');
   const st=(el,l,v,u)=>{el.innerHTML=`<small class="label">${l}</small><b>${v}${u?`<small>${u}</small>`:''}</b>`};
   st($('#oLoops'),'루프',loopN-1);st($('#oNears'),'아슬',nears);
-  if(nc>1)st($('#oBest'),'천적',`${nem}루프 전`,`${Math.round(nc/stats.total*100)}%`);else st($('#oBest'),mode==='daily'?'오늘 최고':'최고',fmt(mode==='daily'?daily.best:best.score));
-  $('#oNew').classList.toggle('hide',!(isBest||dNew||unlocked));
-  $('#oNew').textContent=unlocked?`${unlocked.n} 목도리 해금!`:isBest?'최고 기록':'오늘 최고 기록';
+  if(mode==='chal'&&CH)st($('#oBest'),'친구',fmt(CH.p));else if(nc>1)st($('#oBest'),'천적',`${nem}루프 전`,`${Math.round(nc/stats.total*100)}%`);else st($('#oBest'),mode==='daily'?'오늘 최고':'최고',fmt(mode==='daily'?daily.best:best.score));
+  $('#oNew').classList.toggle('hide',!(isBest||dNew||unlocked||cw));
+  $('#oNew').textContent=unlocked?`${unlocked.n} 목도리 해금!`:cw?'도전 성공':isBest?'최고 기록':'오늘 최고 기록';
   {const M={'🟨':'','🟧':'m','🟥':'l','⏪':'r','💥':'x','⏰':'t'},el=$('#oMarks');el.textContent='';for(const m of marks){const i=document.createElement('i');i.className=M[m]||'';el.appendChild(i)}}
   let tip=TIPS[Object.keys(TIPS)[(Math.random()*10)|0]];
   if(killer&&killer.p<WRAPG+12)tip=TIPS.wrap;else if(killer&&killer.n>300)tip=TIPS.straight;else if(!killer)tip=TIPS.light;else if(loopN>=10&&stats.total<6)tip=TIPS.lap;
   $('#oTip').innerHTML=tip;
   goalBar(loops0);
   const lvF=goalFinish();renderOverLv(lvF);if(lvF.up)sLap();
-  $('#oText').classList.add('hide');$('#bCopy').textContent='결과 복사';
+  $('#oText').classList.add('hide');$('#bCopy').textContent=loopN>1?'도전장 보내기':'결과 복사';$('#bAgain').textContent=mode==='chal'?'다시 도전':'한 판 더';
   portrait();show('#ovOver');hud();dailyInfo();countUp($('#oScore'),score);
-  live(`${$('#oCause').textContent}. ${fmt(score)}점, 루프 ${loopN-1}`+(lvF.up?`. 레벨 업, 레벨 ${lvF.up}`:''));
+  live(`${$('#oCause').textContent}. ${fmt(score)}점, 루프 ${loopN-1}`+(mode==='chal'&&CH?(cw?'. 도전 성공':`. 친구 기록 ${fmt(CH.p)}점`):'')+(lvF.up?`. 레벨 업, 레벨 ${lvF.up}`:''));
   setTimeout(()=>{if(S==='over')$('#bAgain').focus({preventScroll:true})},60);
 }
 /* 다음 목표: 결과 화면에서 '다음 해금까지 얼마 남았나'를 막대로 보여 준다(이번 판에 늘어난 만큼 차오름) */
@@ -789,31 +835,34 @@ function countUp(el,v){
 }
 function chunk(a,n){const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n).join(''));return o}
 function shareText(){
-  const head=mode==='daily'?`또나 · 오늘의 루프 ${runDate} · ${daily.tries}번째 시도${daily.tries>1?` (첫 시도 ${fmt(daily.first)})`:''}`:'또나 · 무한 루프';
+  const head=mode==='chal'&&CH?`또나 · 친구 도전장 ${score>CH.p?'성공':'실패'} (친구 ${fmt(CH.p)}점)`:mode==='daily'?`또나 · 오늘의 루프 ${runDate} · ${daily.tries}번째 시도${daily.tries>1?` (첫 시도 ${fmt(daily.first)})`:''}`:'또나 · 무한 루프';
   const tail=killer?`(${loopN-killer.id}루프 전의 나)`:'';
-  return [head,`루프 ${loopN-1} · ${fmt(score)}점 · 아슬 ${nears}`,...chunk(marks,10),tail,mode==='daily'&&daily.streak>1?`${daily.streak}일 연속 도전 중`:''].filter(Boolean).join('\n');
+  return [head,`루프 ${loopN-1} · ${fmt(score)}점 · 아슬 ${nears}`,...chunk(marks,10),tail,mode==='daily'&&daily.streak>1?`${daily.streak}일 연속 도전 중`:'',loopN>1?`같은 별 순서로 나를 이겨 봐 → ${chalEncode()}`:''].filter(Boolean).join('\n');
 }
 function show(id){for(const o of ['#ovTitle','#ovOver','#ovPause'])$(o).classList.toggle('hide',o!==id);document.body.classList.toggle('on-title',id==='#ovTitle')}
 function live(t){$('#live').textContent=t}
 let lastScoreTxt='';
 function hud(bump){
+  if(S==='play'&&mode==='chal'&&CH&&!bestBroken&&score>CH.p){bestBroken=true;floats.push({x:me.x,y:me.y-50,t:0,txt:'친구 점수를 넘었다!',gold:1,big:1});live('친구 점수를 넘었다');sfx(t=>{oscAt(990,.25,'triangle',.15,t);oscAt(1320,.3,'triangle',.12,t+.1)})}
   if(S==='play'&&!bestBroken&&best.score>0&&score>best.score&&mode==='classic'){bestBroken=true;floats.push({x:me.x,y:me.y-50,t:0,txt:'최고 기록 돌파!',gold:1,big:1});sfx(t=>{oscAt(990,.25,'triangle',.15,t);oscAt(1320,.3,'triangle',.12,t+.1)})}
   $('#hLoop').textContent=S==='title'?'-':String(loopN);
   const st=fmt(score),el=$('#hScore');
   if(st!==lastScoreTxt){el.textContent=st;lastScoreTxt=st;if(S==='play'&&!reduce){el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')}}
   if(bump&&!reduce){const d=$('#dial');d.classList.remove('pop');void d.offsetWidth;d.classList.add('pop')}
   $('#hMult').textContent=mult().toFixed(2);
-  $('#hBest').textContent=fmt(mode==='daily'&&S!=='title'?daily.best:best.score);
+  $('#hBest').textContent=fmt(S!=='title'&&mode==='chal'&&CH?CH.p:mode==='daily'&&S!=='title'?daily.best:best.score);
   $('#tok').classList.toggle('on',!!rewind&&S==='play');$('#tokN').textContent=rewind;$('#tok').setAttribute('aria-label',`체력 ${rewind}`);
   if(S==='title'){$('#dial').style.setProperty('--p','1');$('#dial').classList.remove('hurry')}
 }
 function dailyInfo(){
   renderTitleLv();
+  $('#tChal').classList.toggle('hide',!CH);$('#bPlay').classList.toggle('pri',!CH);$('#bPlay').classList.toggle('sec',!!CH);
+  if(CH)$('#tChalT').innerHTML=`<small>친구의 도전장</small><b>루프 ${CH.N} · ${fmt(CH.p)}점</b>`;
   const t=today(),on=daily.date===t&&daily.best>0;
   $('#dailyInfo').textContent=on?`· 오늘 ${fmt(daily.best)}점`:(daily.last===yesterday()&&daily.streak>0?`· ${daily.streak}일 연속 이어가기`:'');
 }
 function pause(on){if(S!=='play')return;paused=on;show(on?'#ovPause':null);$('#pauseB').setAttribute('aria-label',on?'계속하기':'멈춤');if(on)$('#bResume').focus({preventScroll:true});else cv.focus({preventScroll:true})}
-function toMenu(){S='title';gbox=null;if(adS)adClose(true);$('#ad').classList.add('hide');killer=null;ghosts=[];parts=[];waves=[];floats=[];score=0;loopN=1;P=palAt(0);dirtyFloor=true;drawBg();show('#ovTitle');hud();dailyInfo();$('#bPlay').focus({preventScroll:true})}
+function toMenu(){S='title';gbox=null;if(adS)adClose(true);$('#ad').classList.add('hide');killer=null;ghosts=[];parts=[];waves=[];floats=[];score=0;loopN=1;P=palAt(0);dirtyFloor=true;drawBg();show('#ovTitle');hud();dailyInfo();$(CH?'#bChal':'#bPlay').focus({preventScroll:true})}
 
 /* ---------- 시뮬레이션 ---------- */
 function placeGhosts(){
@@ -1001,7 +1050,7 @@ function txt(t,x,y,size,sc,gold){
   cx.save();cx.font=`700 ${s2}px ${FONT}`;cx.textAlign='center';cx.textBaseline='middle';
   {const hw=cx.measureText(t).width/2*(sc||1)+8;if(hw*2<A)x=clamp(x,hw,A-hw)}
   cx.translate(x,y);if(sc)cx.scale(sc,sc);
-  cx.shadowColor='rgba(10,6,24,.85)';cx.shadowBlur=8*SC;cx.fillStyle=gold?'#ffd27a':C.cream;cx.fillText(t,0,0);cx.shadowBlur=0;cx.restore();
+  cx.shadowColor='rgba(10,6,24,.85)';cx.shadowBlur=8*SC;cx.fillStyle=typeof gold==='string'?gold:gold?'#ffd27a':C.cream;cx.fillText(t,0,0);cx.shadowBlur=0;cx.restore();
 }
 function label(t,x,y,col){
   const s2=fs(16);cx.font=`800 ${s2}px ${FONT}`;const w=cx.measureText(t).width+s2*1.4,h=s2*2;x=clamp(x,w/2+8,A-w/2-8);y=clamp(y,h/2+4,A-h/2-4);
@@ -1146,7 +1195,7 @@ function draw(){
     else{cx.globalAlpha=a*.8;cx.fillStyle=p.c;cx.beginPath();cx.arc(p.x,p.y,p.r,0,TAU);cx.fill()}
   }
   cx.globalAlpha=1;
-  for(const f of floats){const sc=f.t<.18?easeBack(f.t/.18):1;cx.globalAlpha=Math.max(0,1-Math.max(0,f.t-.8)/.5);txt(f.txt,f.x,clamp(f.y,22,A-10),f.big?24:18,sc,f.gold);cx.globalAlpha=1}
+  for(const f of floats){const sc=f.t<.18?easeBack(f.t/.18):1;cx.globalAlpha=Math.max(0,1-Math.max(0,f.t-.8)/.5);txt(f.txt,f.x,clamp(f.y,22,A-10),f.big?24:18,sc,f.col||f.gold);cx.globalAlpha=1}
   if(flash>0)add(SP.gStar,me.x,me.y,3,flash*(reduce?.3:.7));
   if(S==='dying'){cx.globalAlpha=Math.min(.25,deathT/60*.25);cx.fillStyle='#120c24';cx.fillRect(0,0,A,A);cx.globalAlpha=1}
   // 카메라: 흔들림·줌은 두 캔버스를 함께 움직인다
@@ -1211,6 +1260,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 $('#bPlay').onclick=()=>start('classic');
 $('#bDaily').onclick=()=>start('daily');
+$('#bChal').onclick=()=>start('chal');
 $('#bAgain').onclick=()=>start(mode);
 $('#bMenu').onclick=toMenu;
 $('#bResume').onclick=()=>pause(false);
@@ -1218,8 +1268,10 @@ $('#mute').onclick=()=>{au();setMute(!muted);if(S==='play')cv.focus({preventScro
 $('#pauseB').onclick=()=>{if(S==='play')pause(!paused)};
 $('#bCopy').onclick=async()=>{
   const t=shareText();
+  const fall=()=>{const ta=$('#oText');ta.value=t;ta.classList.remove('hide');ta.focus();ta.select();$('#bCopy').textContent='아래 글을 복사'};
+  if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({text:t});$('#bCopy').textContent='보냈어요';$('#bAgain').focus({preventScroll:true})}catch(e){if(!e||e.name!=='AbortError')fall()}return}
   try{await navigator.clipboard.writeText(t);$('#bCopy').textContent='복사됨';$('#bAgain').focus({preventScroll:true})}
-  catch(e){const ta=$('#oText');ta.value=t;ta.classList.remove('hide');ta.focus();ta.select();$('#bCopy').textContent='아래 글을 복사'}
+  catch(e){fall()}
 };
 
 /* ---------- 화면 맞춤 ---------- */
@@ -1237,8 +1289,9 @@ const qfit=()=>{if(!fitQ)fitQ=requestAnimationFrame(()=>{fitQ=0;fit()})};
 new ResizeObserver(qfit).observe(document.body);
 addEventListener('resize',qfit);
 if(coarse){$('#ctlHint').innerHTML='화면 아무 데나 드래그해서 이끌기 · 손을 떼면 멈춘다<br>그림자 옆을 아슬하게 스치면 보너스'}
-fit();setMute(muted);hud();dailyInfo();
-window.__ttona={get songs(){return SONGS},get mu(){return{u:urgency(),song:mus.si,st:mus.st,hz:hurryOn()}},au,renderSong,get s(){return{S,loopN,loopT,score,ghosts:ghosts.length,me,orb,eraser,started,paused,limit,rewind,gbox,lap:lapMode()}},get gh(){return ghosts},get ads(){return adStat},start,setTgt(x,y){tgt={x,y}},perf(){const r={fps:fn/ft,parts:parts.length};ft=0;fn=0;return r},jump(n){for(let i=0;i<n;i++){me.x=orb.x;me.y=orb.y;cur.push(me.x,me.y,me.x,me.y);completeLoop()}}};
+CH=chalDecode(location.hash);addEventListener('hashchange',()=>{const c=chalDecode(location.hash);if(c){CH=c;if(S!=='play')toMenu()}});
+fit();setMute(muted);hud();dailyInfo();if(CH){$('#bChal').focus({preventScroll:true});live(`친구의 도전장이 왔다. 루프 ${CH.N}, ${fmt(CH.p)}점. 도전 받기 버튼을 누르면 같은 별 순서로 시작한다.`)}
+window.__ttona={get ch(){return{CH,splits,orbHist,mode}},chalEncode,chalDecode,get floats(){return floats.map(f=>f.txt)},get songs(){return SONGS},get mu(){return{u:urgency(),song:mus.si,st:mus.st,hz:hurryOn()}},au,renderSong,get s(){return{S,loopN,loopT,score,ghosts:ghosts.length,me,orb,eraser,started,paused,limit,rewind,gbox,lap:lapMode()}},get gh(){return ghosts},get ads(){return adStat},start,setTgt(x,y){tgt={x,y}},perf(){const r={fps:fn/ft,parts:parts.length};ft=0;fn=0;return r},jump(n){for(let i=0;i<n;i++){me.x=orb.x;me.y=orb.y;cur.push(me.x,me.y,me.x,me.y);completeLoop()}}};
 requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame)});
 }
 </script>
