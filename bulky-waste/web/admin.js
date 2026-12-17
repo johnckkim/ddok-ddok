@@ -150,7 +150,7 @@
       h += '<section class="sr-sec">' + head('검토 대기열', rv.length);
       h += !rv.length ? none : '<div class="scroll"><table class="tbl"><thead><tr><th>상태</th><th>문의 표현</th><th class="num">문의</th><th>최근</th><th></th></tr></thead><tbody>' +
         rv.slice(0, MAX).map(function (x) {
-          return '<tr><td>' + esc(x.stName) + '</td><td>' + hl(x.r.query, qs) + (x.r.label && x.r.label !== x.r.query ? ' <span class="muted">→ ' + esc(x.r.label) + '</span>' : '') + '</td><td class="num">' + x.r.asks + '회</td><td class="muted">' + when(x.r.updated_at) + '</td>' +
+          return '<tr><td>' + esc(x.stName) + '</td><td>' + hl(x.r.query, qs) + (x.r.label && x.r.label !== x.r.query ? ' <span class="muted">→ ' + esc(x.r.label) + '</span>' : '') + '</td><td class="num">' + asksText(x.r) + '</td><td class="muted">' + when(x.r.updated_at) + '</td>' +
             '<td>' + goBtn('review', '열기', ' data-st="' + x.st + '"') + '</td></tr>';
         }).join('') + '</tbody></table></div>' + more(rv);
       h += '</section>';
@@ -209,7 +209,7 @@
     return '<article class="rv" data-id="' + r.id + '">' +
       '<h3>' + esc(r.query) + (r.label && r.label !== r.query ? ' <span class="muted">→ ' + esc(r.label) + '</span>' : '') +
       ' <span class="tag' + (/L2\*|L3|L4|L\?/.test(grade) ? ' warn' : '') + '">' + esc(grade || '확인') + '</span>' +
-      ' <span class="muted">문의 ' + r.asks + '회 · ' + when(r.updated_at) + '</span></h3>' +
+      ' <span class="muted">' + asksText(r) + ' · ' + when(r.updated_at) + '</span></h3>' +
       '<div class="grid"><div><dl class="kv">' + kv.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl>' +
       (r.dims ? '<p class="muted">치수: ' + esc(Object.keys(r.dims).map(function (k) { return ({ width: '가로', depth: '세로', height: '높이' })[k] + ' ' + r.dims[k] + 'cm'; }).join(', ')) + '</p>' : '') +
       (r.memo ? '<p class="muted">메모: ' + esc(r.memo) + '</p>' : '') +
@@ -396,6 +396,11 @@
     }).catch(err);
   }
 
+  // 고객 문의 수와 직원(ERP) 검색 수를 함께 보이되 섞지 않는다
+  function asksText(r) {
+    return [r.asks ? '문의 ' + r.asks + '회' : '', r.staff ? '직원 검색 ' + r.staff + '회' : ''].filter(Boolean).join(' · ') || '문의 0회';
+  }
+
   /* ---------- 표현 사전 ---------- */
   function vSynonyms() {
     api(q('/api/admin/synonyms')).then(function (j) {
@@ -403,7 +408,7 @@
         '<div class="scroll"><table class="tbl"><thead><tr><th>고객 표현</th><th>일반 명칭</th><th class="num">횟수</th><th>상태</th><th></th></tr></thead><tbody>' +
         (j.log.length ? '' : '<tr><td colspan="5" class="muted">아직 기록이 없습니다.</td></tr>') +
         j.log.map(function (r) {
-          return '<tr data-id="' + r.id + '"><td>' + esc(r.expr) + '</td><td>' + esc(r.generals.join(' / ')) + (r.single ? '' : ' <span class="tag warn">여러 품목</span>') + '</td><td class="num">' + r.count + '</td>' +
+          return '<tr data-id="' + r.id + '"><td>' + esc(r.expr) + '</td><td>' + esc(r.generals.join(' / ')) + (r.single ? '' : ' <span class="tag warn">여러 품목</span>') + '</td><td class="num">' + r.count + (r.staff ? ' <span class="muted">· 직원 ' + r.staff + '</span>' : '') + '</td>' +
             '<td>' + ({ new: '새 기록', approved: '등록됨', rejected: '보류' })[r.status] + '</td><td style="white-space:nowrap">' +
             (r.status === 'new' ? (r.single ? '<button class="btn small" data-act="syn" data-expr="' + esc(r.expr) + '" data-target="' + esc(r.query || r.general) + '">SYN 등록</button> ' : '') +
               '<button class="btn small" data-act="ambig" data-expr="' + esc(r.expr) + '">AMBIG</button> <button class="btn small danger" data-act="rej">보류</button>' : '') + '</td></tr>';

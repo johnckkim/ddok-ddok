@@ -21,11 +21,11 @@ CREATE TABLE IF NOT EXISTS confirmed(id INTEGER PRIMARY KEY, muni TEXT, item TEX
     category TEXT, updated_at REAL, updated_by TEXT);
 CREATE TABLE IF NOT EXISTS review(id INTEGER PRIMARY KEY, muni TEXT, query TEXT, qnorm TEXT, label TEXT, status TEXT,
     detail TEXT, proposal TEXT, asks INTEGER DEFAULT 1, contact TEXT, attachment TEXT, dims TEXT, memo TEXT,
-    created_at REAL, updated_at REAL, resolved_by TEXT, resolved_at REAL, result TEXT);
+    created_at REAL, updated_at REAL, resolved_by TEXT, resolved_at REAL, result TEXT, staff INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS ticket(id TEXT PRIMARY KEY, muni TEXT, items TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, at REAL, user TEXT, action TEXT, target TEXT, before TEXT, after TEXT);
 CREATE TABLE IF NOT EXISTS expression(id INTEGER PRIMARY KEY, muni TEXT, expr TEXT, enorm TEXT, general TEXT, query TEXT,
-    count INTEGER DEFAULT 1, status TEXT DEFAULT 'new', created_at REAL, updated_at REAL);
+    count INTEGER DEFAULT 1, status TEXT DEFAULT 'new', created_at REAL, updated_at REAL, staff INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS synonym(id INTEGER PRIMARY KEY, kind TEXT, expr TEXT, target TEXT, by TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS shopcache(key TEXT PRIMARY KEY, value TEXT, at REAL);
@@ -288,7 +288,9 @@ def init():
     SYNC.pull(force=True)
     seeded = seed()
     for sql in ('ALTER TABLE ticket ADD COLUMN contact_name TEXT', 'ALTER TABLE ticket ADD COLUMN contact_phone TEXT',
-                'ALTER TABLE ticket ADD COLUMN contact_at REAL'):
+                'ALTER TABLE ticket ADD COLUMN contact_at REAL',
+                'ALTER TABLE review ADD COLUMN staff INTEGER DEFAULT 0',       # 직원(ERP) 검색 횟수 — 고객 문의(asks)와 따로
+                'ALTER TABLE expression ADD COLUMN staff INTEGER DEFAULT 0'):
         try:
             x(sql)          # 예전 DB에 연락처 칸 추가(이미 있으면 그대로)
         except Exception:
