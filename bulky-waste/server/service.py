@@ -3,7 +3,7 @@
   (3) 확인 질문 흐름 (4) 검토 대기열·접수번호를 다룬다.
 - 고객에게 나가는 dict에는 등급·경로·통계 같은 근거를 절대 넣지 않는다(공개 함수 quote/confirm/ticket 반환값).
 """
-import json, os, re, secrets, tempfile, threading, time
+import contextvars, json, os, re, secrets, tempfile, threading, time
 
 from engine import engine as E
 from . import ai, catalog as C
@@ -974,8 +974,34 @@ def _internal(r):
     return {k: r.get(k) for k in keep if k in r}
 
 
+# 직원용 ERP(우리동네플러스 ERP 품목 검색)에서 온 요청: 고객 문의 수·표현 통계에 넣지 않는다.
+# 답이 없는 품목은 운영자가 답해야 하므로 대기열에는 올리되 문의 수(asks)는 0으로, 메모에 출처를 남긴다.
+INTERNAL = contextvars.ContextVar('internal', default=False)
+ERP_MEMO = 'ERP 직원 검색'
+
+
+def run_internal(flag, fn, *args):
+    tok = INTERNAL.set(bool(flag))
+    try:
+        return fn(*args)
+    finally:
+        INTERNAL.reset(tok)
+
+
 def enqueue_review(c, q, label, res, extra=None):
     now = time.time()
+    if INTERNAL.get():
+        qn = E.norm(q)
+        ex = store.q("SELECT id FROM review WHERE muni=? AND qnorm=? AND status='open'", (c.muni, qn), one=True)
+        if ex:
+            return ex['id']
+        extra = dict(extra or {})
+        extra['memo'] = ' · '.join(x for x in (ERP_MEMO, extra.get('memo')) if x)
+        return store.x('INSERT INTO review(muni,query,qnorm,label,status,detail,proposal,asks,attachment,dims,memo,created_at,updated_at) '
+                       'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (c.muni, q, qn, label, 'open', json.dumps(_internal(res.get('result') or {}), ensure_ascii=False, default=list),
+                        json.dumps(res.get('rows') or [], ensure_ascii=False), 0, extra.get('attachment'), extra.get('dims'),
+                        extra['memo'], now, now))
     qn = E.norm(q)
     ex = store.q("SELECT id, asks FROM review WHERE muni=? AND qnorm=? AND status='open'", (c.muni, qn), one=True)
     detail = json.dumps(_internal(res.get('result') or {}), ensure_ascii=False, default=list)
@@ -1321,7 +1347,7 @@ def josa(label):
 
 
 def _log_expression(c, expr, label, query):
-    if not expr or E.norm(expr) == E.norm(label):
+    if INTERNAL.get() or not expr or E.norm(expr) == E.norm(label):
         return
     now = time.time()
     en = _raw_norm(expr)
@@ -1438,7 +1464,7 @@ def quote(muni, items):
         res = resolve(c, name)
         if res['kind'] == 'rows':
             rows += res['rows']
-            if res.get('review'):          # 정책 '바로 보여주기'여도 운영자 확정은 받는다
+            if res.get('review') and not INTERNAL.get():          # 정책 '바로 보여주기'여도 운영자 확정은 받는다(직원 검색은 제외)
                 enqueue_review(c, name, _label_for(c, name), res)
         elif res['kind'] == 'pending':
             card = _shop_rescue(c, name)          # 쇼핑몰 분류로 '무엇인지' 확인(캣타워 맞으신가요?)은 유지
@@ -1448,7 +1474,8 @@ def quote(muni, items):
             est = _ai_estimate(c, name) or _engine_estimate(c, name, res)
             if est:
                 rows += est
-                enqueue_review(c, name, _label_for(c, name), dict(res, rows=est))   # 계산값은 운영자 확인 대기열에도
+                if not INTERNAL.get():
+                    enqueue_review(c, name, _label_for(c, name), dict(res, rows=est))   # 계산값은 운영자 확인 대기열에도
             else:
                 pend.append((name, _label_for(c, name), res))
         else:

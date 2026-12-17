@@ -854,3 +854,32 @@ def test_sized_bed_with_separate_frame_and_mattress_items():
     assert [o['fee'] for o in r['rows']] == [5000, 5000] and [o['src'] for o in r['rows']] == ['침대틀', '매트리스']
     assert [o['fee'] for o in S._sized_bed(c, '퀸침대', '퀸침대')['rows']] == [8000, 8000]
     assert S._sized_bed(c, '2층침대', '2층침대') is None and S._sized_bed(c, '침대', '침대') is None
+
+
+def test_erp_staff_search_not_counted_as_customer_demand():
+    """우리동네플러스 ERP(직원 품목 검색) 요청: 답은 같고, 문의 수·표현 통계에는 안 들어간다.
+    답 없는 품목은 운영자가 답해야 하므로 대기열에는 올라가되 문의 수 0, 메모 'ERP 직원 검색'."""
+    from server import store
+    a = admin()
+    H = {'X-Client': 'udong-erp'}
+    # 같은 품목, 같은 금액
+    r1 = client.post('/api/quote', json={'municipality': 'gwacheon', 'items': ['캣타워']}, headers=H).json()
+    assert rows_of(r1) == rows_of(quote('캣타워'))
+    # 근거 없는 품목: 대기열 1건(문의 수 0, 출처 메모), 다시 검색해도 0 그대로
+    j = client.post('/api/quote', json={'municipality': 'gwacheon', 'items': ['직원연습품목'], 'x': 1}, headers=H).json()
+    assert j['pending'] == ['직원연습품목'] and j['ticket']
+    client.post('/api/quote', json={'municipality': 'gwacheon', 'items': ['직원연습품목']}, headers=H)
+    rv = store.q("SELECT asks, memo FROM review WHERE query='직원연습품목'")
+    assert len(rv) == 1 and rv[0]['asks'] == 0 and 'ERP 직원 검색' in (rv[0]['memo'] or '')
+    # 고객이 같은 품목을 물으면 그때부터 문의 수가 오른다
+    quote('직원연습품목')
+    assert store.q("SELECT asks FROM review WHERE query='직원연습품목'", one=True)['asks'] == 1
+    # 표현 통계: ERP 확인 흐름은 기록 안 함
+    before = store.q('SELECT COALESCE(SUM(count),0) n FROM expression', one=True)['n']
+    q = client.post('/api/quote', json={'municipality': 'gwacheon', 'items': ['장']}, headers=H).json()
+    if q['needs_confirm']:
+        cid = q['needs_confirm'][0]['card_id']
+        client.post(f'/api/confirm/{cid}', json={'answer': 'choice', 'choice': 0}, headers=H)
+    assert store.q('SELECT COALESCE(SUM(count),0) n FROM expression', one=True)['n'] == before
+    # 머리글 없는 고객 요청은 예전과 같이 센다(이 테스트 밖 동작 그대로)
+    assert a.get('/api/admin/review?muni=gwacheon').status_code == 200

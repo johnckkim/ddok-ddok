@@ -1,6 +1,6 @@
 """FastAPI 앱: 고객 화면(공개) + 운영자 화면(로그인).
 고객 API 응답에는 근거 필드가 없다 — service.quote/confirm/ticket 이 만든 dict만 그대로 내보낸다."""
-import csv, io, os, re, threading
+import csv, io, os, re, secrets, threading
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -120,6 +120,15 @@ def _muni_ok(m):
         raise HTTPException(404, '지자체를 찾을 수 없습니다')
 
 
+def _internal_client(request):
+    """직원용 ERP 요청인가(X-Client: udong-erp). ERP_CLIENT_KEY가 설정돼 있으면 X-Client-Key도 맞아야 한다.
+    효과는 통계·문의 수에서 빼는 것뿐이라 위조해도 고객 답에는 영향이 없다."""
+    if request.headers.get('x-client', '') != 'udong-erp':
+        return False
+    key = os.environ.get('ERP_CLIENT_KEY', '')
+    return not key or secrets.compare_digest(request.headers.get('x-client-key', ''), key)
+
+
 @app.post('/api/quote')
 async def quote(request: Request):
     rate_limit(request, 'quote')
@@ -129,7 +138,7 @@ async def quote(request: Request):
     if not isinstance(items, list) or not items:
         raise HTTPException(400, '품목 이름을 입력해 주세요')
     await run_in_threadpool(_muni_ok, muni)
-    return _tag_texts(await run_in_threadpool(S.quote, muni, items))
+    return _tag_texts(await run_in_threadpool(S.run_internal, _internal_client(request), S.quote, muni, items))
 
 
 _EXAMPLES = ['소파', '냉장고', '식기세척기', '캣타워', '전동킥보드', '매트리스', '책상', '세탁기', '장롱', '의자', '자전거', '에어컨',
@@ -179,7 +188,7 @@ async def translate(request: Request):
 async def confirm(card_id: str, request: Request):
     rate_limit(request, 'confirm')
     b = await _body(request)
-    return _tag_texts(await run_in_threadpool(S.confirm, card_id, b.get('answer'), b.get('choice'), b.get('size'), b.get('text'),
+    return _tag_texts(await run_in_threadpool(S.run_internal, _internal_client(request), S.confirm, card_id, b.get('answer'), b.get('choice'), b.get('size'), b.get('text'),
                                               b.get('photo'), b.get('dims') if isinstance(b.get('dims'), dict) else None))
 
 
