@@ -888,3 +888,51 @@ def test_erp_staff_search_feeds_learning_but_not_customer_demand():
     syn = a.get('/api/admin/synonyms?muni=gwacheon').json()['log']
     assert all('staff' in x for x in syn)
 
+
+
+def test_erp_staff_can_enter_fees_with_google_token(monkeypatch):
+    """ERP(품목금액입력): Google ID 토큰이 맞으면 운영자 로그인 없이 대기열 보기·금액 확정·확정표 추가.
+    토큰이 없거나 틀리면 401, 반려와 그 밖의 운영 기능은 막힌다."""
+    from server import erpauth, store
+    good = {'iss': 'https://accounts.google.com', 'email': 'sales@arndcn.com', 'email_verified': 'true',
+            'aud': 'erp-client.apps.googleusercontent.com', 'exp': str(int(__import__('time').time()) + 600)}
+    seen = {}
+
+    def fake(tok):
+        seen['n'] = seen.get('n', 0) + 1
+        if tok == 'good':
+            return dict(good)
+        if tok == 'other-aud':
+            return dict(good, aud='someone-else')
+        if tok == 'other-mail':
+            return dict(good, email='x@gmail.com')
+        raise ValueError('bad')
+    monkeypatch.setattr(erpauth, '_fetch', fake)
+    monkeypatch.setenv('ERP_ID_AUD', 'erp-client.apps.googleusercontent.com')
+    erpauth._CACHE.clear()
+    c = TestClient(A.app)
+    H = {'Authorization': 'Bearer good', 'X-ERP-User': '%EA%B9%80%EC%98%81%EC%97%85'}   # 김영업
+    for t in ('other-aud', 'other-mail', 'broken'):
+        assert c.get('/api/admin/review?muni=gwacheon', headers={'Authorization': 'Bearer ' + t}).status_code == 401
+    assert c.get('/api/admin/review?muni=gwacheon').status_code == 401
+    # 대기열에 하나 올리고 ERP가 금액을 넣어 확정
+    client.post('/api/quote', json={'municipality': 'gwacheon', 'items': ['직원입력품목']}, headers={'X-Client': 'udong-erp'})
+    items = c.get('/api/admin/review?muni=gwacheon', headers=H).json()['items']
+    it = [x for x in items if x['query'] == '직원입력품목'][0]
+    assert c.post(f"/api/admin/review/{it['id']}", headers=H, json={'action': 'reject'}).status_code == 403
+    r = c.post(f"/api/admin/review/{it['id']}", headers=H, json={'action': 'edit', 'item': '직원입력품목', 'rows': [{'spec': '모든규격', 'fee': 4000}]})
+    assert r.status_code == 200, r.text
+    assert rows_of(quote('직원입력품목')) == [('직원입력품목', '모든규격', '4,000원', '')]
+    assert store.q("SELECT updated_by FROM confirmed WHERE item='직원입력품목'", one=True)['updated_by'] == '김영업 (ERP)'
+    # 새 품목 바로 입력
+    r = c.post('/api/admin/confirmed?muni=gwacheon', headers=H, json={'item': '직원새품목', 'spec': '모든규격', 'fee': 3000})
+    assert r.status_code == 200, r.text
+    assert any(x['item'] == '직원새품목' for x in c.get('/api/admin/confirmed?muni=gwacheon', headers=H).json()['items'])
+    # 운영 전용 기능은 ERP 토큰으로 안 된다
+    for path in ('/api/admin/overview', '/api/admin/history', '/api/admin/synonyms'):
+        assert c.get(path, headers=H).status_code == 401
+    assert c.delete('/api/admin/confirmed/1', headers=H).status_code == 401
+    # 허용 대상이 설정되지 않으면 ERP 접속 자체를 받지 않는다
+    monkeypatch.delenv('ERP_ID_AUD')
+    erpauth._CACHE.clear()
+    assert c.get('/api/admin/review?muni=gwacheon', headers=H).status_code == 401

@@ -1,12 +1,12 @@
 """운영자 API (/api/admin/*). 모든 경로는 로그인 세션이 있어야 한다. 근거 데이터는 여기서만 나간다."""
-import csv, hmac, io, json, os, re, time
+import csv, hmac, io, json, os, re, time, urllib.parse
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 
 from engine import engine as E
 from . import catalog as C
-from . import natdata, service as S, shopping, store
+from . import erpauth, natdata, service as S, shopping, store
 from .ratelimit import rate_limit
 from .tokens import sign, unsign
 
@@ -36,6 +36,19 @@ def me(request: Request):
     if not s or not s.get('u'):
         raise HTTPException(401, '로그인이 필요합니다')
     return s
+
+
+def staff(request: Request):
+    """운영자 세션, 또는 우리동네플러스 ERP에 로그인한 직원(ERP 서버가 Google ID 토큰으로 보증).
+    직원은 '품목금액입력'에 필요한 경로(검토 대기열 보기·금액 확정, 확정표 보기·추가)만 쓴다."""
+    s = unsign(request.cookies.get(COOKIE, ''))
+    if s and s.get('u'):
+        return s
+    auth = request.headers.get('authorization', '')
+    if auth[:7].lower() == 'bearer ' and erpauth.verify(auth[7:].strip()):
+        name = re.sub(r'[\x00-\x1f<>"]', '', urllib.parse.unquote(request.headers.get('x-erp-user', ''))).strip()[:40] or '직원'
+        return {'u': 'erp', 'n': f'{name} (ERP)', 'erp': True}
+    raise HTTPException(401, '로그인이 필요합니다')
 
 
 @router.post('/login')
@@ -92,7 +105,7 @@ def try_item(q: str, muni: str = 'gwacheon', u=Depends(me)):
 
 # ---------------------------------------------------------------- 검토 대기열
 @router.get('/review')
-def review_list(muni: str = 'gwacheon', status: str = 'open', u=Depends(me)):
+def review_list(muni: str = 'gwacheon', status: str = 'open', u=Depends(staff)):
     _muni(muni)
     rows = store.q('SELECT id,muni,query,label,status,detail,proposal,asks,COALESCE(staff,0) AS staff,dims,memo,contact,created_at,updated_at,resolved_by,resolved_at,result,'
                    '(attachment IS NOT NULL) AS has_photo FROM review WHERE muni=? AND status=? ORDER BY asks DESC, staff DESC, updated_at DESC LIMIT 300',
@@ -142,7 +155,7 @@ def _validate_rows(rows):
 
 
 @router.post('/review/{rid}')
-async def review_act(rid: int, request: Request, u=Depends(me)):
+async def review_act(rid: int, request: Request, u=Depends(staff)):
     body = await request.json()
     r = store.q('SELECT * FROM review WHERE id=?', (rid,), one=True)
     if not r:
@@ -152,6 +165,8 @@ async def review_act(rid: int, request: Request, u=Depends(me)):
     action = body.get('action')
     now = time.time()
     if action == 'reject':
+        if u.get('erp'):
+            raise HTTPException(403, '반려는 운영자만 할 수 있습니다')
         store.x("UPDATE review SET status='rejected', resolved_by=?, resolved_at=?, result=? WHERE muni=? AND qnorm=? AND status='open'",
                 (u['n'], now, json.dumps([]), r['muni'], r['qnorm']))
         store.log(u['n'], '검토 반려', r['query'], {'id': rid}, {'memo': body.get('message')})
@@ -188,7 +203,7 @@ async def review_act(rid: int, request: Request, u=Depends(me)):
 
 # ---------------------------------------------------------------- 확정표
 @router.get('/confirmed')
-def confirmed_list(muni: str = 'gwacheon', u=Depends(me)):
+def confirmed_list(muni: str = 'gwacheon', u=Depends(staff)):
     _muni(muni)
     rows = store.q('SELECT * FROM confirmed WHERE muni=? ORDER BY id', (muni,))
     order = {c: i for i, c in enumerate(C.CATEGORY_ORDER)}
@@ -197,7 +212,7 @@ def confirmed_list(muni: str = 'gwacheon', u=Depends(me)):
 
 
 @router.post('/confirmed')
-async def confirmed_create(request: Request, muni: str = 'gwacheon', u=Depends(me)):
+async def confirmed_create(request: Request, muni: str = 'gwacheon', u=Depends(staff)):
     _muni(muni)
     b = await request.json()
     item = re.sub(r'\s+', ' ', str(b.get('item') or '')).strip()
