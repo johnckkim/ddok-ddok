@@ -13,6 +13,8 @@ SYN = [  # 표기 변형 → 대표형 (정규화 후 적용)
  ('화일','파일'),('칼라','컬러'),('베게','베개'),('후라이','프라이'),('전자레인지','전자레인지'),('스치로폼','스티로폼'),
  # 품목이 하나로 정해지는 상품명·브랜드 라인 → 일반 명칭
  ('스탠바이미','이동식티비'),('바디프렌드','안마의자'),('워시타워','세탁기'),('에어드레서','의류관리기'),('룸바','로봇청소기'),
+ # 서서 쓰는 턱걸이 기구(치닝디핑·파워타워). 문틀에 끼우는 철봉은 소형이라 넣지 않는다. 긴 말을 먼저 바꾼다
+ ('치닝디핑기구','턱걸이기구'),('치닝디핑','턱걸이기구'),('풀업기구','턱걸이기구'),('풀업스탠드','턱걸이기구'),('파워타워','턱걸이기구'),
 ]
 # 여러 품목에 걸치는 브랜드·막연한 표현 → 금액을 내지 않고 쇼핑몰 확인(4-2절)부터
 AMBIG=('다이슨','코웨이','비스포크','오브제','삼성','엘지','lg','이케아','한샘','시몬스','일룸','쿠쿠','위닉스','필립스','샤오미',
@@ -183,6 +185,12 @@ def price(q, spec, local, nat, k, grid, observed=None, confirmed=None):
     item_floor=min(f for f in cgrid if f>=2000) if any(f>=2000 for f in cgrid) else min(cgrid)
     mode=max(set(fees),key=lambda f:(fees.count(f),-f))                 # 조례 최빈 금액
     cx=local_exact(q, confirmed or [])                                  # 이미 확정한 금액(제출표·사용자 결정)
+    if not cx and confirmed:                                            # '가정용 턱걸이기구'처럼 확정 품목에 앞말만 붙은 경우
+        kq=norm(q); ltok=set().union(*[r['tok'] for r in local]) if local else set()
+        seg=lambda r: {norm(x) for x in re.split(r'[,·/]', re.sub(r'\(.*?\)','',r['name']))}   # 품목명 통째만(안쪽 낱말 '테이블' 등은 제외)
+        hs=[t for r in confirmed for t in seg(r) if len(t)>=3 and kq.endswith(t) and kq!=t and t not in ltok]
+        if hs:
+            t=max(hs,key=len); cx=[r for r in confirmed if t in seg(r)]
     ex=local_exact(q, local)
     if cx and not ex and not observed:                                  # 조례에 없는 품목 → 확정 금액이 최우선
         out.update(등급='L1 확정 금액',수수료=rep_fee(cx),경로='확정 금액',신뢰도=1.0,조치='확정 금액 사용',

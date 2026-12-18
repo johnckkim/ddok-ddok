@@ -83,6 +83,11 @@ def test_electric_kickboard():
     assert rows_of(quote('전동킥보드')) == [('전동킥보드', '모든규격', '7,000원', '배터리 분리 후 배출')]
 
 
+@pytest.mark.parametrize('name', ['가정용 풀업기구', '치닝디핑', '치닝디핑 기구', '파워타워', '풀업 스탠드', '턱걸이 기구'])
+def test_pullup_tower(name):   # 2026-12-18 사용자 확정: 서서 쓰는 풀업기구 = 턱걸이 기구 8,000원
+    assert rows_of(quote(name)) == [(name, '모든규격', '8,000원', '')]
+
+
 def test_sofa_current_ordinance():
     rs = rows_of(quote('소파'))
     assert rs == [('소파', '1인용', '3,000원', '현행 조례 품목'), ('소파', '2인용', '5,000원', '현행 조례 품목'),
