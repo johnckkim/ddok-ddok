@@ -346,7 +346,7 @@ _DATA_URL = re.compile(r'^data:(image/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z
 
 def _see_anthropic(mt, b64, prompt, timeout):
     m = os.environ.get('ANTHROPIC_MODEL', 'claude-haiku-5-5')
-    body = {'model': m, 'max_tokens': 600, 'output_config': {'effort': os.environ.get('ANTHROPIC_EFFORT', 'low')},
+    body = {'model': m, 'max_tokens': 2000, 'output_config': {'effort': os.environ.get('ANTHROPIC_EFFORT', 'low')},
             'messages': [{'role': 'user', 'content': [
                 {'type': 'image', 'source': {'type': 'base64', 'media_type': mt, 'data': b64}},
                 {'type': 'text', 'text': prompt}]}]}
@@ -362,7 +362,7 @@ def _see_anthropic(mt, b64, prompt, timeout):
 def _see_gateway(url, prompt, timeout):
     for m in [m for m in candidates() if any(k in m for k in ('claude', 'gemini', 'gpt'))][:3]:
         try:
-            out = _req('/chat/completions', {'model': m, 'max_tokens': 600, 'temperature': 0, 'messages': [{'role': 'user', 'content': [
+            out = _req('/chat/completions', {'model': m, 'max_tokens': 2000, 'temperature': 0, 'messages': [{'role': 'user', 'content': [
                 {'type': 'image_url', 'image_url': {'url': url}}, {'type': 'text', 'text': prompt}]}]}, timeout=timeout)
             text = out['choices'][0]['message'].get('content') or ''
             if text.strip():
@@ -410,7 +410,11 @@ def see_photo(data_url, text='', names=None):
         if i < 0:
             print('[see] JSON 없음:', repr(str(out)[:200]), flush=True)
             return None
-        js = json.JSONDecoder().raw_decode(out[i:])[0]
+        try:
+            js = json.JSONDecoder().raw_decode(out[i:])[0]
+        except ValueError:                   # 답이 중간에 끊겨도 앞쪽 칸(item·match·desc)은 살린다
+            js = {k: v for k, v in re.findall(r'"(item|match|desc)"\s*:\s*"([^"]*)"', out[i:])}
+            print('[see] 끊긴 JSON 복구:', js, flush=True)
     except Exception as e:
         LAST['error'] = f'see: {type(e).__name__}: {e}'[:300]
         print('[see]', LAST['error'], flush=True)
