@@ -1483,7 +1483,8 @@ def photo_quote(muni, photo, text=''):
     res = resolve(c, item)
     state = {'m': c.muni, 'e': expr, 's': 1, 'p': 'yesno', 't': note[:200],
              'c': [_cand_tuple({'id': item, 'label': item, 'query': item, 'desc': info.get('desc', '')})],
-             'x': [item], 'a': info.get('others') or []}
+             'x': [item], 'a': ([said] if said and E.norm(said) != E.norm(item) else []) + [o for o in info.get('others') or [] if o != said]}
+    # ↑ 고객이 적은 이름이 AI 판독과 다르면 '아니요' 뒤 첫 후보로 둔다(사진보다 고객 말이 맞을 때가 많다)
     card = {'kind': 'yesno', 'photo': True, 'item_label': item, 'desc': info.get('desc', ''),
             'question': f"사진 속 물건이 {item}{josa(item)} 맞으신가요?",
             'pieces': info.get('pieces') if (info.get('pieces') or 0) > 1 else None,

@@ -413,5 +413,9 @@ def see_photo(data_url, text=''):
     state = js.get('state') if js.get('state') in ('조립', '해체') else None
     others = [clip(o, 20) for o in (js.get('others') or []) if isinstance(o, str)]
     others = [o for o in dict.fromkeys(others) if o and o != item][:3]
-    return {'item': item, 'desc': clip(js.get('desc'), 30), 'pieces': pieces, 'state': state, 'others': others}
+    desc = clip(js.get('desc'), 60)
+    if len(desc) > 30:                                   # 낱말 중간에서 자르지 않는다
+        cut = max(desc.rfind(ch, 0, 31) for ch in (' ', ',', '·'))
+        desc = desc[:cut].rstrip(' ,·') if cut > 8 else desc[:30]
+    return {'item': item, 'desc': desc, 'pieces': pieces, 'state': state, 'others': others}
 
