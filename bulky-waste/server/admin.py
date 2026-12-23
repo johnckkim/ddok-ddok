@@ -40,7 +40,7 @@ def me(request: Request):
 
 def staff(request: Request):
     """운영자 세션, 또는 우리동네플러스 ERP에 로그인한 직원(ERP 서버가 Google ID 토큰으로 보증).
-    직원은 '품목금액입력'에 필요한 경로(검토 대기열 보기·금액 확정, 확정표 보기·추가)만 쓴다."""
+    직원은 '품목금액입력'에 필요한 경로(검토 대기열 보기·고객 사진 보기·금액 확정, 확정표 보기·추가)만 쓴다."""
     s = unsign(request.cookies.get(COOKIE, ''))
     if s and s.get('u'):
         return s
@@ -118,7 +118,7 @@ def review_list(muni: str = 'gwacheon', status: str = 'open', u=Depends(staff)):
 
 
 @router.get('/review/{rid}/photo')
-def review_photo(rid: int, u=Depends(me)):
+def review_photo(rid: int, u=Depends(staff)):      # ERP 품목금액입력에서도 고객 사진을 본다
     r = store.q('SELECT attachment FROM review WHERE id=?', (rid,), one=True)
     if not r or not r['attachment']:
         raise HTTPException(404)

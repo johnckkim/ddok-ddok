@@ -1014,6 +1014,13 @@ def test_erp_staff_can_enter_fees_with_google_token(monkeypatch):
     r = c.post('/api/admin/confirmed?muni=gwacheon', headers=H, json={'item': '직원새품목', 'spec': '모든규격', 'fee': 3000})
     assert r.status_code == 200, r.text
     assert any(x['item'] == '직원새품목' for x in c.get('/api/admin/confirmed?muni=gwacheon', headers=H).json()['items'])
+    # 고객이 올린 사진도 ERP에서 본다(사진 없는 건은 404)
+    rid = store.x("INSERT INTO review(muni,query,qnorm,label,status,asks,attachment,created_at,updated_at) VALUES('gwacheon','사진품목','사진품목','사진품목','open',1,?,0,?)",
+                  ('data:image/jpeg;base64,/9j/4AAQ', __import__('time').time()))
+    r = c.get(f'/api/admin/review/{rid}/photo', headers=H)
+    assert r.status_code == 200 and r.headers['content-type'] == 'image/jpeg' and r.content[:2] == bytes([0xFF, 0xD8])
+    assert c.get(f'/api/admin/review/{it["id"]}/photo', headers=H).status_code == 404
+    assert c.get(f'/api/admin/review/{rid}/photo').status_code == 401
     # 운영 전용 기능은 ERP 토큰으로 안 된다
     for path in ('/api/admin/overview', '/api/admin/history', '/api/admin/synonyms'):
         assert c.get(path, headers=H).status_code == 401
