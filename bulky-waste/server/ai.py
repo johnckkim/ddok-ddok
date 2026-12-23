@@ -396,20 +396,29 @@ def see_photo(data_url, text='', names=None):
             try:
                 out = _see_anthropic(mt, b64, prompt, max(TIMEOUT, 15))
             except Exception as e:
-                LAST['error'] = f'see anthropic: {type(e).__name__}: {e}'[:300]
+                body = ''
+                try:
+                    body = e.read().decode('utf-8', 'replace')[:200] if hasattr(e, 'read') else ''
+                except Exception:
+                    pass
+                LAST['error'] = f'see anthropic: {type(e).__name__}: {e} {body}'[:300]
+                print('[see]', LAST['error'], flush=True)
                 out = _see_gateway(data_url, prompt, max(TIMEOUT, 15))
         else:
             out = _see_gateway(data_url, prompt, max(TIMEOUT, 15))
         i = (out or '').find('{')
         if i < 0:
+            print('[see] JSON 없음:', repr(str(out)[:200]), flush=True)
             return None
         js = json.JSONDecoder().raw_decode(out[i:])[0]
     except Exception as e:
         LAST['error'] = f'see: {type(e).__name__}: {e}'[:300]
+        print('[see]', LAST['error'], flush=True)
         return None
     clip = lambda v, n: re.sub(r'[<>{}\[\]"]', '', str(v or '')).strip()[:n]
     item = clip(js.get('item'), 20)
     if not item or re.search(r'모르|알 수 없|불명|없음|unknown', item):
+        print('[see] 판독 불가:', repr(item), flush=True)
         return None
     pieces = js.get('pieces')
     pieces = pieces if isinstance(pieces, int) and 0 < pieces < 200 else None
