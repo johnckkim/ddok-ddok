@@ -1469,7 +1469,13 @@ def photo_quote(muni, photo, text=''):
     if not pic:
         return {'status': 'error', 'message': '사진을 다시 올려 주세요.'}
     said = clean_name(text)
-    info = ai.see_photo(pic, said)
+    names = [clean_name(x['disp_item'] or x['name']) or x['name'] for x in c.local] + [x['name'] for x in c.conf]
+    info = ai.see_photo(pic, said, [n for n in names if not C.CATCH_ALL.search(n)])
+    if not info and said:                # 사진은 못 알아봐도 고객이 이름을 적었으면 이름으로 안내(사진은 확인 후 안내 건에 붙인다)
+        out = quote(muni, [{'name': said}])
+        if out.get('pending'):
+            store.x('UPDATE review SET attachment=? WHERE muni=? AND query=? AND attachment IS NULL', (pic, c.muni, said))
+        return out
     if not info:
         label = said or '사진 문의'
         out = _pending_answer(c, [(label, label, {'result': {'품목': label, '등급': 'L? 사진 확인'}, 'rows': []})],
@@ -1480,9 +1486,10 @@ def photo_quote(muni, photo, text=''):
     expr = said or item
     note = ' · '.join(x for x in (said, f"사진 판독: {item}", info.get('desc'), f"{info['pieces']}장" if (info.get('pieces') or 0) > 1 else '',
                                   info.get('state') or '') if x)
-    res = resolve(c, item)
+    query = info.get('match') or item              # 금액은 이 지역 품목 이름으로 찾고, 화면 이름은 AI가 본 일반 명칭
+    res = resolve(c, query)
     state = {'m': c.muni, 'e': expr, 's': 1, 'p': 'yesno', 't': note[:200],
-             'c': [_cand_tuple({'id': item, 'label': item, 'query': item, 'desc': info.get('desc', '')})],
+             'c': [_cand_tuple({'id': item, 'label': item, 'query': query, 'desc': info.get('desc', '')})],
              'x': [item], 'a': ([said] if said and E.norm(said) != E.norm(item) else []) + [o for o in info.get('others') or [] if o != said]}
     # ↑ 고객이 적은 이름이 AI 판독과 다르면 '아니요' 뒤 첫 후보로 둔다(사진보다 고객 말이 맞을 때가 많다)
     card = {'kind': 'yesno', 'photo': True, 'item_label': item, 'desc': info.get('desc', ''),

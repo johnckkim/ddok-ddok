@@ -612,6 +612,14 @@ def test_photo_pieces_and_bad_input():
     try:
         c = photo()['needs_confirm'][0]
         assert c['pieces'] == 7
+        # 화면 이름은 AI가 본 일반 명칭, 금액은 이 지역 품목(match)으로
+        ai._TEST[:] = [lambda p: '{"item": "철봉 겸 푸쉬업 거치대", "match": "턱걸이 기구", "desc": "", "others": []}']
+        c = photo()['needs_confirm'][0]
+        r = cust('post', f"/api/confirm/{c['card_id']}", json={'answer': 'yes', 'photo': PIC}).json()
+        assert rows_of(r) == [('철봉 겸 푸쉬업 거치대', '모든규격', '8,000원', '')]
+        # 사진은 못 알아봐도 고객이 적은 이름이 있으면 그 이름으로 바로 안내
+        ai._TEST[:] = [lambda p: '{"item": "", "items": [], "what": ""}']
+        assert rows_of(photo('캣타워'))[0][:3] == ('캣타워', '높이 1m 미만', '3,000원')
     finally:
         ai._TEST.clear()
     r = cust('post', '/api/photo', json={'municipality': 'gwacheon', 'photo': 'not-an-image'})
