@@ -550,6 +550,74 @@ def test_ai_estimate_keeps_product_name_and_cart_etc():
         ai._TEST.clear()
 
 
+PIC = 'data:image/jpeg;base64,' + 'A' * 400
+
+
+def photo(text=''):
+    r = cust('post', '/api/photo', json={'municipality': 'gwacheon', 'photo': PIC, 'text': text})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_photo_identify_then_yes():   # 사진 → '사진 속 물건이 ○○가 맞으신가요?' → 예 → 조례·확정표 금액
+    from server import ai
+    seen = {}
+
+    def fake(p):
+        seen['p'] = p
+        return '{"item": "캣타워", "desc": "고양이 놀이 탑", "pieces": 1, "state": null, "others": ["개집"]}'
+    ai._TEST[:] = [fake]
+    try:
+        j = photo('고양이꺼')
+        assert '사진' in seen['p'] and '고양이꺼' in seen['p'] and '금액은 추측하지' in seen['p']
+        assert not j['rows'] and not j['pending'] and len(j['needs_confirm']) == 1
+        c = j['needs_confirm'][0]
+        assert c['photo'] and c['item_label'] == '캣타워' and c['size_options'] == ['높이 1m 미만', '높이 1m 이상']
+        r = cust('post', f"/api/confirm/{c['card_id']}", json={'answer': 'yes', 'size': '높이 1m 이상', 'photo': PIC}).json()
+        assert rows_of(r) == [('캣타워', '높이 1m 이상', '5,000원', '')]
+    finally:
+        ai._TEST.clear()
+
+
+def test_photo_no_then_choice_keeps_photo():   # 아니요 → 후보 카드(AI가 준 다른 후보 포함) → 끝까지 못 찾으면 사진이 직원에게
+    from server import ai, store
+    ai._TEST[:] = [lambda p: '{"item": "캣타워", "desc": "", "pieces": null, "state": null, "others": ["개집"]}']
+    try:
+        c = photo()['needs_confirm'][0]
+        r = cust('post', f"/api/confirm/{c['card_id']}", json={'answer': 'no', 'photo': PIC}).json()
+        assert r['status'] == 'card' and r['card']['kind'] == 'choice'
+        assert any('개집' in o['label'] for o in r['card']['options'])
+        r = cust('post', f"/api/confirm/{r['card']['card_id']}", json={'answer': 'other', 'text': '', 'photo': PIC}).json()
+        r = cust('post', f"/api/confirm/{r['card']['card_id']}", json={'answer': 'detail', 'text': '모르겠음', 'photo': PIC}).json()
+        assert r['pending'] and r['ticket']
+        assert store.q("SELECT 1 FROM review WHERE attachment=? LIMIT 1", (PIC,), one=True)
+    finally:
+        ai._TEST.clear()
+
+
+def test_photo_ai_unknown_goes_to_staff():   # 무엇인지 못 알아보면 금액 없이 확인 후 안내 + 사진은 검토 대기열
+    from server import ai, store
+    ai._TEST[:] = [lambda p: '{"item": "", "desc": "", "pieces": null, "state": null, "others": []}']
+    try:
+        j = photo('창고 정리')
+        assert not j['rows'] and j['pending'] == ['창고 정리'] and j['ticket']
+        assert store.q("SELECT 1 FROM review WHERE query=? AND attachment IS NOT NULL", ('창고 정리',), one=True)
+    finally:
+        ai._TEST.clear()
+
+
+def test_photo_pieces_and_bad_input():
+    from server import ai
+    ai._TEST[:] = [lambda p: '{"item": "유아매트", "desc": "폼 매트 조각", "pieces": 7, "state": "해체", "others": []}']
+    try:
+        c = photo()['needs_confirm'][0]
+        assert c['pieces'] == 7
+    finally:
+        ai._TEST.clear()
+    r = cust('post', '/api/photo', json={'municipality': 'gwacheon', 'photo': 'not-an-image'})
+    assert r.json()['status'] == 'error'
+
+
 def test_zz_all_customer_responses_forbidden_words():
     assert len(SEEN) > 40
     for url, body in SEEN:

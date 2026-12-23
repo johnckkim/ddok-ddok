@@ -129,6 +129,7 @@
     if (!keep) input.value = '';
     var p = mode === 'place';
     input.placeholder = t(p ? 'phPlace' : 'phItems');
+    $('#camBtn').hidden = p;
     $('#inputLabel').textContent = t(p ? 'lblPlace' : 'lblItems');
     $('#footnote').textContent = t(p ? 'notePlace' : 'noteItems');
     renderSuggest();
@@ -295,7 +296,7 @@
     (j.rows || []).forEach(function (r) { add(r['품목']); add(r['규격']); add(r['안내']); if (feeNum(r['수수료']) === null) add(r['수수료']); });
     (j.pending || []).forEach(add);
     (j.needs_confirm || []).forEach(function (c) {
-      add(c.item_label); add(c.question); (c.size_options || []).forEach(add);
+      add(c.item_label); add(c.question); add(c.desc); (c.size_options || []).forEach(add);
       (c.options || []).forEach(function (o) { add(o.label); add(o.desc); });
       if (c.product) add(c.product.title);
     });
@@ -314,7 +315,7 @@
     });
   }
   function localizeCard(c, d) {
-    c._label = d(c.item_label); c._question = d(c.question);
+    c._label = d(c.item_label); c._question = d(c.question); c._desc = d(c.desc);
     c._sizes = (c.size_options || []).map(d);
     (c.options || []).forEach(function (o) { o._label = d(o.label); o._desc = d(o.desc); });
     if (c.product) c.product._title = d(c.product.title);
@@ -635,7 +636,18 @@
   function cardHTML(c) {
     var h = '<span class="step">' + esc(t('step', { a: c.step, b: c.max_steps })) + '</span>';
     var label = c._label || c.item_label;
-    if (c.kind === 'yesno') {
+    if (c.kind === 'yesno' && c.photo) {
+      h += '<p class="q">' + (ko() ? '사진 속 물건이 <b>' + esc(label) + '</b>' + josa(label) + ' 맞으신가요?' : t('isPhoto', { l: esc(label) })) + '</p>';
+      if (c._photo || c.desc) h += '<div class="prod mine">' + (c._photo ? '<img src="' + esc(c._photo) + '" alt="">' : '') +
+        '<span>' + esc(c._desc || c.desc || '') + '</span></div>';
+      if (c.pieces) h += '<p class="sub">' + esc(t('pieces', { n: c.pieces })) + '</p>';
+      if (c.size_options) {
+        h += '<p class="sub">' + esc(t('chooseSize')) + '</p><div class="seg">' + c.size_options.map(function (s, i) {
+          return '<button type="button" data-size="' + i + '" aria-pressed="false">' + esc((c._sizes || [])[i] || s) + '</button>';
+        }).join('') + '</div>';
+      }
+      h += '<div class="row2"><button type="button" class="pri" data-ans="yes">' + esc(t('yes')) + '</button><button type="button" data-ans="no">' + esc(t('no')) + '</button></div>';
+    } else if (c.kind === 'yesno') {
       h += '<p class="q">' + (c.as_item ? t('asItem', { n: esc(c.name), l: esc(label) })
         : ko() ? '“' + esc(c.name) + '” — 문의하신 품목이 <b>' + esc(label) + '</b>' + josa(label) + ' 맞으신가요?'
           : t('isItem', { n: esc(c.name), l: esc(label) })) + '</p>';
@@ -715,6 +727,7 @@
   function s2(c, size) { var i = (c.size_options || []).indexOf(size); return (c._sizes || [])[i] || size; }
   function showErr(el, msg) { var p = el.querySelector('.err'); p.textContent = msg; p.hidden = false; }
   function send(el, c, body, said) {
+    if (c._photo && !body.photo) body.photo = c._photo;     // 사진으로 시작한 문의: 확인 후 안내로 가면 사진도 직원에게
     el.classList.add('done');
     el.querySelectorAll('button, input, textarea').forEach(function (b) { b.disabled = true; });
     addUser(said);
@@ -727,11 +740,12 @@
       if (j.status === 'card') {
         var tx = [];
         var add = function (s) { if (s && tx.indexOf(s) < 0) tx.push(s); };
-        var cd = j.card; add(cd.item_label); add(cd.question); (cd.size_options || []).forEach(add);
+        var cd = j.card; add(cd.item_label); add(cd.question); add(cd.desc); (cd.size_options || []).forEach(add);
         (cd.options || []).forEach(function (o) { add(o.label); add(o.desc); }); if (cd.product) add(cd.product.title);
         return I.tr(tx).then(function (a) {
           var m = {}; tx.forEach(function (x, i) { m[x] = a[i]; });
           localizeCard(cd, function (s) { return s ? (m[s] || s) : s; });
+          cd._photo = c._photo;
           tp.remove(); addCard(cd);
         });
       }
@@ -753,6 +767,29 @@
     };
     r.readAsDataURL(file);
   }
+
+  /* ---------- 사진으로 물어보기: AI가 물건 이름을 알아보고 '맞으신가요?'로 확인 → 금액은 조례·확정표 ---------- */
+  $('#camBtn').addEventListener('click', function () {
+    if (state.busy) { toast(t('busy')); return; }
+    $('#camIn').value = ''; $('#camIn').click();
+  });
+  $('#camIn').addEventListener('change', function () {
+    var f = this.files && this.files[0]; if (!f || state.busy) return;
+    shrink(f, function (data) {
+      var text = $('#input').value.trim();
+      $('#input').value = '';
+      var u = addUser(text);
+      u.querySelector('.bubble').insertAdjacentHTML('afterbegin', '<img class="shot" src="' + esc(data) + '" alt="' + esc(t('photoSent')) + '">');
+      state.busy = true; $('#send').disabled = true;
+      var tp = typing();
+      var go = text && !hasHangul(text) ? I.tr([text], 'ko').then(function (a) { return a[0]; }) : Promise.resolve(text);
+      go.then(function (kt) { return api('/api/photo', { municipality: state.muni, photo: data, text: kt }); })
+        .then(function (j) { if (j.status === 'error') throw new Error(j.message); (j.needs_confirm || []).forEach(function (c) { c._photo = data; }); return localize(j); })
+        .then(function (j) { tp.remove(); answer(j); })
+        .catch(function (err) { errMsg(err).then(function (m) { tp.remove(); addBot(esc(m)); }); })
+        .then(function () { state.busy = false; $('#send').disabled = false; });
+    });
+  });
 
   /* ---------- 접수번호로 다시 보기 ---------- */
   function showTicket(id) {

@@ -15,7 +15,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="/static/udong.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/udong-512.png">
-<link rel="stylesheet" href="/static/style.css?v=13">
+<link rel="stylesheet" href="/static/style.css?v=14">
 </head>
 <body class="chat-page">
 <header class="top">
@@ -50,6 +50,10 @@
     <form id="composer" class="box" autocomplete="off">
       <label for="input" class="sr" id="inputLabel">메시지</label>
       <input id="input" type="text" maxlength="200" enterkeyhint="send" placeholder="거주하고 계신 지자체명 (예: 과천시)">
+      <button type="button" id="camBtn" class="cam" hidden data-t-aria="photoAsk" aria-label="사진으로 물어보기">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.4-2h5.8l1.4 2h2.2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+      </button>
+      <input id="camIn" type="file" accept="image/*" hidden>
       <button type="submit" id="send" class="send" data-t-aria="send" aria-label="보내기">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5m0 0l-6 6m6-6l6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -58,7 +62,7 @@
   </div>
 </footer>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script src="/static/i18n.js?v=7" defer></script>
-<script src="/static/app.js?v=20" defer></script>
+<script src="/static/i18n.js?v=8" defer></script>
+<script src="/static/app.js?v=21" defer></script>
 </body>
 </html>

@@ -1055,6 +1055,17 @@ def _purge_contacts():
         store.x('UPDATE review SET contact=? WHERE id=?', (json.dumps(keep, ensure_ascii=False) if keep else None, r['id']))
 
 
+def _purge_photos():
+    """고객 사진은 받은 날부터 90일 뒤 지운다(화면 안내와 같은 기간)."""
+    cut = time.time() - CONTACT_KEEP_DAYS * 86400
+    if store.q('SELECT 1 FROM review WHERE attachment IS NOT NULL AND updated_at < ? LIMIT 1', (cut,), one=True):
+        store.x('UPDATE review SET attachment=NULL WHERE attachment IS NOT NULL AND updated_at < ?', (cut,))
+
+
+def _pic(photo):
+    return photo if (photo and isinstance(photo, str) and photo.startswith('data:image/') and len(photo) < 1_600_000) else None
+
+
 def save_contact(tid, name, phone, agree):
     """'확인 후 안내' 품목에 고객 이름·휴대폰 번호를 붙인다 → 운영 화면 검토 대기열에 보이고, 담당자가 문자로 알려 준다."""
     t = store.q('SELECT * FROM ticket WHERE id=?', (str(tid or '').lower(),), one=True)
@@ -1350,7 +1361,7 @@ def _log_expression(c, expr, label, query):
                 (c.muni, expr, en, label, query, 0 if staff else 1, 1 if staff else 0, 'new', now, now))
 
 
-def _finish(c, expr, d, size=None, label=None, as_item=False):
+def _finish(c, expr, d, size=None, label=None, as_item=False, extra=None):
     label = label or (expr if as_item else C.with_expr(d['label'], expr) if C.is_brand(expr) else d['label'])
     own = _own_rows(c, d['query'], label) if as_item else None
     res = {'kind': 'rows', 'rows': own, 'result': {}} if own else resolve(c, d['query'], label=label)
@@ -1365,7 +1376,7 @@ def _finish(c, expr, d, size=None, label=None, as_item=False):
             rows = pick or rows
         return _answer(c, rows=rows, q=d['query'])
     if res['kind'] == 'pending':
-        return _pending_answer(c, [(d['query'], label, res)])
+        return _pending_answer(c, [(d['query'], label, res)], extra)
     return None
 
 
@@ -1379,6 +1390,8 @@ def _answer(c, rows=None, pending=None, cards=None, ticket_id=None, q=None):
 
 
 def _pending_answer(c, items, extra=None):
+    if extra and extra.get('attachment'):
+        _purge_photos()
     tk = []
     for q, label, res in items:
         rid = enqueue_review(c, q, label, res, extra)
@@ -1395,10 +1408,15 @@ def confirm(token, answer, choice=None, size=None, text=None, photo=None, dims=N
     expr, step, phase = st['e'], st['s'], st['p']
     cands = st.get('c') or []
     answer = (answer or '').lower()
+    pic = _pic(photo)                    # 사진으로 시작한 문의는 카드마다 사진이 따라온다 → 확인 후 안내로 가면 직원에게 같이 보낸다
+    ex = {'attachment': pic, 'memo': st.get('t') or None} if pic else None
     if phase == 'yesno':
         d = _from_tuple(cands[0])
         if answer == 'yes':
-            return _finish(c, expr, d, size=size, as_item=bool(st.get('v'))) or _answer(c)
+            r = _finish(c, expr, d, size=size, as_item=bool(st.get('v')), extra=ex)
+            if r is None and pic:
+                return _pending_answer(c, [(d['query'], d['label'], {'result': {'품목': d['label'], '등급': 'L? 사진 확인'}, 'rows': []})], ex)
+            return r or _answer(c)
         # 아니요 → 같은 검색·주변 후보 중 수수료가 서로 다른 것 3~4개 + 기타
         others = [{'id': n, 'label': n, 'query': n, 'desc': ''} for n in st.get('a', [])]
         others += [x for x in (_shopping_candidates(c, expr) or []) if x['label'] not in st.get('x', [])]
@@ -1414,10 +1432,10 @@ def confirm(token, answer, choice=None, size=None, text=None, photo=None, dims=N
             except (ValueError, IndexError, TypeError):
                 return {'status': 'error', 'message': '선택지를 다시 골라 주세요.'}
             if len(grp) == 1:
-                return _finish(c, expr, grp[0]) or _answer(c)
+                return _finish(c, expr, grp[0], extra=ex) or _answer(c)
             label = ' · '.join(g['label'] for g in grp)
             label = C.with_expr(label, expr) if C.is_brand(expr) else label
-            return _finish(c, expr, grp[0], label=label) or _answer(c)
+            return _finish(c, expr, grp[0], label=label, extra=ex) or _answer(c)
         t = clean_name(text)
         if t:
             res = resolve(c, t)
@@ -1425,10 +1443,10 @@ def confirm(token, answer, choice=None, size=None, text=None, photo=None, dims=N
                 _log_expression(c, expr, t, t)
                 return _answer(c, rows=res['rows'], q=t)
             if res['kind'] == 'pending':
-                return _pending_answer(c, [(t, t, res)])
+                return _pending_answer(c, [(t, t, res)], ex)
         if step >= MAX_ASKS:
             return _pending_answer(c, [(expr, expr, {'result': {'품목': expr, '등급': 'L? 확인 질문 종료'}, 'rows': []})],
-                                   {'memo': t or None})
+                                   dict(ex or {}, memo=t or (ex or {}).get('memo')))
         nst = dict(st, s=step + 1, t=t)
         return {'status': 'card', 'card': _detail_card(nst)}
     if phase == 'detail':
@@ -1436,10 +1454,43 @@ def confirm(token, answer, choice=None, size=None, text=None, photo=None, dims=N
         dm = None
         if dims:
             dm = json.dumps({k: v for k, v in dims.items() if v}, ensure_ascii=False) or None
-        pic = photo if (photo and isinstance(photo, str) and photo.startswith('data:image/') and len(photo) < 1_600_000) else None
         return _pending_answer(c, [(expr, expr, {'result': {'품목': expr, '등급': 'L? 사진·치수 확인'}, 'rows': []})],
                                {'attachment': pic, 'dims': dm, 'memo': memo})
     return {'status': 'error', 'message': '확인 시간이 지났습니다. 품목을 다시 입력해 주세요.'}
+
+
+# ================================================================ 사진으로 문의 (POST /api/photo)
+def photo_quote(muni, photo, text=''):
+    """사진 → AI가 물건 이름(일반 명칭)을 알아봄 → '사진 속 물건이 ○○가 맞으신가요?' 카드.
+    금액은 '예' 뒤에 엔진이 조례·확정표에서 정한다(사진으로 금액을 정하지 않는다).
+    AI가 못 알아보면 사진을 직원 검토 대기열로 보내고 접수번호를 준다."""
+    c = ctx(muni)
+    pic = _pic(photo)
+    if not pic:
+        return {'status': 'error', 'message': '사진을 다시 올려 주세요.'}
+    said = clean_name(text)
+    info = ai.see_photo(pic, said)
+    if not info:
+        label = said or '사진 문의'
+        out = _pending_answer(c, [(label, label, {'result': {'품목': label, '등급': 'L? 사진 확인'}, 'rows': []})],
+                              {'attachment': pic, 'memo': said or None})
+        out['municipality'] = c.name
+        return out
+    item = clean_name(info['item']) or info['item']
+    expr = said or item
+    note = ' · '.join(x for x in (said, f"사진 판독: {item}", info.get('desc'), f"{info['pieces']}장" if (info.get('pieces') or 0) > 1 else '',
+                                  info.get('state') or '') if x)
+    res = resolve(c, item)
+    state = {'m': c.muni, 'e': expr, 's': 1, 'p': 'yesno', 't': note[:200],
+             'c': [_cand_tuple({'id': item, 'label': item, 'query': item, 'desc': info.get('desc', '')})],
+             'x': [item], 'a': info.get('others') or []}
+    card = {'kind': 'yesno', 'photo': True, 'item_label': item, 'desc': info.get('desc', ''),
+            'question': f"사진 속 물건이 {item}{josa(item)} 맞으신가요?",
+            'pieces': info.get('pieces') if (info.get('pieces') or 0) > 1 else None,
+            'size_options': _size_options(res['rows']) if res['kind'] == 'rows' else None}
+    out = _answer(c, cards=[_card_public(state, card)])
+    out['municipality'] = c.name
+    return out
 
 
 # ================================================================ 견적 (POST /api/quote)

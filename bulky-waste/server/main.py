@@ -58,7 +58,7 @@ def _tag_texts(j):
         add(x)
     cards = list(j.get('needs_confirm') or []) + ([j['card']] if isinstance(j.get('card'), dict) else [])
     for c in cards:
-        add(c.get('item_label')); add(c.get('question'))
+        add(c.get('item_label')); add(c.get('question')); add(c.get('desc'))
         for s in c.get('size_options') or []:
             add(s)
         for o in c.get('options') or []:
@@ -190,6 +190,16 @@ async def confirm(card_id: str, request: Request):
     b = await _body(request)
     return _tag_texts(await run_in_threadpool(S.run_internal, _internal_client(request), S.confirm, card_id, b.get('answer'), b.get('choice'), b.get('size'), b.get('text'),
                                               b.get('photo'), b.get('dims') if isinstance(b.get('dims'), dict) else None))
+
+
+@app.post('/api/photo')
+async def photo(request: Request):
+    rate_limit(request, 'photo')
+    b = await _body(request)
+    muni = str(b.get('municipality') or 'gwacheon')
+    await run_in_threadpool(_muni_ok, muni)
+    return _tag_texts(await run_in_threadpool(S.run_internal, _internal_client(request), S.photo_quote, muni,
+                                              b.get('photo'), str(b.get('text') or '')[:200]))
 
 
 @app.get('/api/ticket/{tid}')
