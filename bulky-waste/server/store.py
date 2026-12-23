@@ -299,5 +299,30 @@ def init():
         x("UPDATE municipality SET name='경기도 과천시' WHERE code='gwacheon'")
         set_setting('source:gwacheon', 'manual')
         bump_version()
-    if seeded and SYNC.enabled and SYNC.current is None:
+    migrated = migrate_confirmed()
+    # 원격본을 받은 위에서 넣었을 때만 올린다(받기에 실패한 빈 DB를 올려 운영 자료를 덮지 않도록)
+    if SYNC.enabled and ((seeded and SYNC.current is None) or (migrated and SYNC.current is not None)):
         SYNC.push()
+
+
+# 운영 DB에 이미 적재된 뒤 사용자가 확정한 금액. 한 번만 넣는다(설정 키로 기록) — 운영자가 나중에 고치거나 지워도 다시 넣지 않는다.
+CONFIRMED_MIGRATIONS = [
+    ('mig:2026-12-23:wood-crate', 'gwacheon', '목재 포장틀(파레트 포함·조립 상태)', '모든규격', 7000),
+]
+
+
+def migrate_confirmed():
+    from .catalog import classify
+    done = 0
+    for key, muni, item, spec, fee in CONFIRMED_MIGRATIONS:
+        if get_setting(key) or not q('SELECT 1 FROM municipality WHERE code=?', (muni,), one=True):
+            continue
+        if not q('SELECT 1 FROM confirmed WHERE muni=? AND item=?', (muni, item), one=True):
+            x('INSERT INTO confirmed(muni,item,spec,fee,method,category,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?)',
+              (muni, item, spec, fee, None, classify(item), time.time(), '사용자 확정'))
+            log('시스템', '확정표 추가(사용자 확정)', muni, None, {'품목': item, '규격': spec, '수수료': fee})
+            done += 1
+        set_setting(key, '1')
+    if done:
+        bump_version()
+    return done

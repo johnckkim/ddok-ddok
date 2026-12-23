@@ -88,6 +88,11 @@ def test_pullup_tower(name):   # 2026-12-18 사용자 확정: 서서 쓰는 풀�
     assert rows_of(quote(name)) == [(name, '모든규격', '8,000원', '')]
 
 
+@pytest.mark.parametrize('name', ['목재 포장틀', '목재 포장틀(파래트포함)', '나무 포장박스', '우드 크레이트'])
+def test_wood_crate(name):   # 2026-12-23 사용자 확정: 목재 포장틀(파레트 포함, 조립 상태) 7,000원
+    assert rows_of(quote(name)) == [(name, '모든규격', '7,000원', '')]
+
+
 def test_sofa_current_ordinance():
     rs = rows_of(quote('소파'))
     assert rs == [('소파', '1인용', '3,000원', '현행 조례 품목'), ('소파', '2인용', '5,000원', '현행 조례 품목'),
