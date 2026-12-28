@@ -308,16 +308,23 @@ def init():
 # 운영 DB에 이미 적재된 뒤 사용자가 확정한 금액. 한 번만 넣는다(설정 키로 기록) — 운영자가 나중에 고치거나 지워도 다시 넣지 않는다.
 CONFIRMED_MIGRATIONS = [
     ('mig:2026-12-23:wood-crate', 'gwacheon', '목재 포장틀(파레트 포함·조립 상태)', '모든규격', 7000),
+    ('mig:2026-12-28:kids-mat-1', 'gwacheon', '유아매트', '1인용(짧은 변 120cm 미만)', 3000, '1인용'),     # 6번째 = 바꿀 옛 규격
+    ('mig:2026-12-28:kids-mat-2', 'gwacheon', '유아매트', '2인용 이상(짧은 변 120cm 이상)', 5000),
 ]
 
 
 def migrate_confirmed():
     from .catalog import classify
     done = 0
-    for key, muni, item, spec, fee in CONFIRMED_MIGRATIONS:
+    for key, muni, item, spec, fee, *old in CONFIRMED_MIGRATIONS:
         if get_setting(key) or not q('SELECT 1 FROM municipality WHERE code=?', (muni,), one=True):
             continue
-        if not q('SELECT 1 FROM confirmed WHERE muni=? AND item=?', (muni, item), one=True):
+        if old and q('SELECT 1 FROM confirmed WHERE muni=? AND item=? AND spec=?', (muni, item, old[0]), one=True):
+            x('UPDATE confirmed SET spec=?, fee=?, updated_at=?, updated_by=? WHERE muni=? AND item=? AND spec=?',
+              (spec, fee, time.time(), '사용자 확정', muni, item, old[0]))
+            log('시스템', '확정표 규격 수정(사용자 확정)', muni, None, {'품목': item, '규격': f'{old[0]} → {spec}', '수수료': fee})
+            done += 1
+        elif not q('SELECT 1 FROM confirmed WHERE muni=? AND item=? AND spec=?', (muni, item, spec), one=True):
             x('INSERT INTO confirmed(muni,item,spec,fee,method,category,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?)',
               (muni, item, spec, fee, None, classify(item), time.time(), '사용자 확정'))
             log('시스템', '확정표 추가(사용자 확정)', muni, None, {'품목': item, '규격': spec, '수수료': fee})

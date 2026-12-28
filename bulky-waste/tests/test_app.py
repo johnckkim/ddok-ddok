@@ -1029,3 +1029,24 @@ def test_erp_staff_can_enter_fees_with_google_token(monkeypatch):
     monkeypatch.delenv('ERP_ID_AUD')
     erpauth._CACHE.clear()
     assert c.get('/api/admin/review?muni=gwacheon', headers=H).status_code == 401
+
+
+def test_kids_mat_size_standard():
+    """2026-12-28 사용자 확정: 유아(키즈·놀이·아기)매트는 짧은 변 120cm 미만 1인용 3,000 / 이상 2인용 이상 5,000. 두 줄 모두 보인다."""
+    want = [('1인용(짧은 변 120cm 미만)', '3,000원'), ('2인용 이상(짧은 변 120cm 이상)', '5,000원')]
+    for n in ('유아매트', '키즈 매트', '아기매트', '놀이매트'):
+        assert [r[1:3] for r in rows_of(quote(n))] == want, n
+    assert [r[1:3] for r in rows_of(quote('옥매트'))] == [('2인용 이상', '5,000원')]      # 어른 옥매트는 조례 그대로
+    assert [r[1:3] for r in rows_of(quote('온수매트'))] == [('1인용', '3,000원'), ('2인용 이상', '5,000원')]
+
+
+def test_confirmed_migration_updates_spec_once(monkeypatch):
+    from server import store
+    store.x("DELETE FROM confirmed WHERE muni='gwacheon' AND item='유아매트'")
+    store.x("INSERT INTO confirmed(muni,item,spec,fee,updated_at) VALUES('gwacheon','유아매트','1인용',3000,0)")
+    for k in ('mig:2026-12-28:kids-mat-1', 'mig:2026-12-28:kids-mat-2'):
+        store.x('DELETE FROM setting WHERE key=?', (k,))
+    assert store.migrate_confirmed() == 2
+    got = sorted((r['spec'], r['fee']) for r in store.q("SELECT spec,fee FROM confirmed WHERE muni='gwacheon' AND item='유아매트'"))
+    assert got == [('1인용(짧은 변 120cm 미만)', 3000), ('2인용 이상(짧은 변 120cm 이상)', 5000)]
+    assert store.migrate_confirmed() == 0            # 두 번째는 아무것도 안 한다

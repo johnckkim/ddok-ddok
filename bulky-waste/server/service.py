@@ -470,7 +470,8 @@ def _age_fit(q, rows, strict=False):
         own = [o for o in keep if C.CHILD_WORDS.search(txt(o))]
         if own:                                   # 조례에 유아용 줄이 있으면 그 줄만(아기침대 → '유아용 침대')
             return own
-        small = [o for o in keep if not _ADULT_SIZE.search(re.sub(r'\s', '', str(o.get('spec') or '')))]
+        small = [o for o in keep if '짧은변' in re.sub(r'\s', '', str(o.get('spec') or ''))
+                 or not _ADULT_SIZE.search(re.sub(r'\s', '', str(o.get('spec') or '')))]   # 크기 기준이 적힌 줄(유아매트 2인용 이상)은 아이 물건의 크기 구간
         keep = small or keep                      # 없으면 2인용·더블·대형 같은 어른 크기 줄은 빼고 1인용·소형만
     return keep if strict else (keep or rows)     # strict: 맞는 줄이 없으면 빈 목록(간접 답이면 다른 방법으로)
 
