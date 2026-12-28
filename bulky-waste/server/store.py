@@ -310,6 +310,9 @@ CONFIRMED_MIGRATIONS = [
     ('mig:2026-12-23:wood-crate', 'gwacheon', '목재 포장틀(파레트 포함·조립 상태)', '모든규격', 7000),
     ('mig:2026-12-28:kids-mat-1', 'gwacheon', '유아매트', '1인용(짧은 변 120cm 미만)', 3000, '1인용'),     # 6번째 = 바꿀 옛 규격
     ('mig:2026-12-28:kids-mat-2', 'gwacheon', '유아매트', '2인용 이상(짧은 변 120cm 이상)', 5000),
+    # 경산: 킥보드는 자전거(모든 규격 2,000) 수준, 전동킥보드 = 전기자전거(2026-12-28 검수 반영)
+    ('mig:2026-12-28:gs-kick', 'gyeongbuk-gyeongsan', '킥보드', '높이 1m 이상', 2000, '높이 1m 이상'),
+    ('mig:2026-12-28:gs-ekick', 'gyeongbuk-gyeongsan', '전동킥보드(배터리 분리)', '모든규격', 4000, '모든규격'),
 ]
 
 
@@ -320,6 +323,14 @@ REGION_MIGRATIONS = [
      'ordinance': 'gyeongsan_ordinance.csv', 'confirmed': 'gyeongsan_confirmed.csv',
      'basis': {'source': '공공데이터포털 15114146(경상북도 경산시 제공)', 'date': '2026-07-15',
                'institution': '경상북도 경산시', 'note': '경산시 폐기물관리 조례 별표 1(2026.1.1. 전부개정) 품목명 띄어쓰기·묶음 정리'}},
+    {'key': 'mig:2026-12-28:gangseo', 'code': 'busan-gangseo', 'name': '부산광역시 강서구',
+     'ordinance': 'gangseo_ordinance.csv', 'confirmed': 'gangseo_confirmed.csv',
+     'basis': {'source': '공공데이터포털 15114146(부산광역시 강서구 제공)', 'date': '2026-09-01',
+               'institution': '부산광역시 강서구', 'note': "'기타' 행(스티로폼·포장재·책꽂이·옷걸이·이불)과 묶음 품목명 정리"}},
+    {'key': 'mig:2026-12-28:gyeongju', 'code': 'gyeongbuk-gyeongju', 'name': '경상북도 경주시',
+     'ordinance': 'gyeongju_ordinance.csv', 'confirmed': 'gyeongju_confirmed.csv',
+     'basis': {'source': 'https://gyeongju.go.kr/waste/?c=1%2F7', 'date': '2026-11-22 (페이지 조회일)',
+               'institution': '경주시 홈페이지 수수료표', 'note': '묶음 품목명 정리'}},
 ]
 
 

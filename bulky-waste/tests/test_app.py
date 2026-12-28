@@ -1080,3 +1080,14 @@ def test_gyeongsan_region_data():
     assert g('파레트') == [('모든규격', '2,000원')]
     from server import store
     assert store.migrate_regions() == 0          # 한 번만
+
+
+def test_gangseo_gyeongju_region_data():
+    """2026-12-28 부산 강서구·경주시: 조례표 정리 + 조례 미등록 품목 확정표."""
+    g = lambda m, n: [r[1:3] for r in rows_of(cust('post', '/api/quote', json={'municipality': m, 'items': [{'name': n}]}).json())]
+    assert g('busan-gangseo', '이불') == [('모든규격', '2,000원')]                       # '기타' 행을 풀어 쓴 조례 품목
+    assert g('busan-gangseo', '냉동고') == [('300ℓ 미만', '7,000원'), ('300ℓ 이상~500ℓ 미만', '12,000원'), ('500ℓ 이상', '18,000원')]
+    assert g('busan-gangseo', '전동킥보드') == [('모든규격', '7,000원')]
+    assert g('gyeongbuk-gyeongju', '러닝머신') == [('러닝머신', '12,000원')]              # 조례 운동기구 규격 칸
+    assert g('gyeongbuk-gyeongju', '냉동고') == [('300ℓ 미만', '4,000원'), ('300ℓ 이상~500ℓ 미만', '8,000원'), ('500ℓ 이상', '10,000원')]
+    assert g('gyeongbuk-gyeongsan', '전동킥보드') == [('모든규격', '4,000원')]
