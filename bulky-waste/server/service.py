@@ -717,6 +717,30 @@ def resolve(c, q, label=None, expr=None):
     return _resolve_plain(c, q, label, expr)
 
 
+_SIZE_WORD = re.compile(r'\d|아동|성인|용\)?$|모든\s*규격|규격|인용|인\s*이상|소형|중형|대형|일반|가정용|기본|당$|이상|미만|이하|초과|짝|칸|단|평|개|장|대$')
+
+
+def _sizeish(rows):
+    """이 지역 조례 비슷한 항목의 줄이 모두 '크기'를 말할 때만(런닝머신·골프채처럼 다른 물건 이름 줄이 섞이면 아님)."""
+    return bool(rows) and all(o.get('method') or _SIZE_WORD.search(str(o.get('spec') or '')) for o in rows)
+
+
+def _local_first_rows(c, q, rows):
+    """과천 환산보다 먼저 쓸 이 지역 조례 줄. 크기 줄만, 업소·영업용 줄 제외, 전동형은 최고 구간 한 줄 + 배터리 안내.
+    쓸 수 없으면 None(그때 과천 크기 구분 × 이 지역 금액 단계)."""
+    if not rows or _unclear(rows):
+        return None
+    qn = E.norm(q)
+    if not re.search(r'업소|영업|업체', qn):
+        rows = [o for o in rows if not re.search(r'업소|영업|업체용', str(o.get('spec') or '') + str(o.get('src') or ''))]
+    if not _sizeish(rows):
+        return None
+    if '전동' in qn and all(o.get('fee') for o in rows):
+        top = max(enumerate(rows), key=lambda t: (t[1]['fee'], t[0]))[1]
+        rows = [dict(top, spec='모든규격', note=' · '.join(x for x in (top.get('note'), '배터리 분리 후 배출') if x))]
+    return rows
+
+
 def _resolve_plain(c, q, label=None, expr=None):
     sb = _sized_bed(c, expr or q, label or _label_for(c, q))
     if sb:
@@ -724,13 +748,24 @@ def _resolve_plain(c, q, label=None, expr=None):
         return sb
     res = _resolve(c, q, label, expr)
     g0 = str(res.get('result', {}).get('등급') or '')
-    if res['kind'] == 'pending' or g0.startswith(('L3', 'L4')) or '과천 기준' in str(res.get('result', {}).get('경로') or ''):
+    p0 = str(res.get('result', {}).get('경로') or '')
+    if res['kind'] == 'pending' or g0.startswith(('L3', 'L4')) or any(k in p0 for k in ('과천 기준', '유사품목', '같은 배출')):   # 조례 규격 칸에 그 물건이 적힌 줄이 더 직접적인 근거
         sh = _spec_hit(c, expr or q, label or _label_for(c, q))
         if sh:
             done = _post(c, q, label, expr, sh)
             if done['kind'] == 'rows' and '과천 기준' not in str(done['result'].get('경로') or ''):   # 규격 칸 답이 끝까지 살아남을 때만
                 return done
-    return _post(c, q, label, expr, res)
+    done = _post(c, q, label, expr, res)
+    pd = str(done.get('result', {}).get('경로') or '')
+    if done['kind'] == 'pending' and any(k in pd for k in ('유사품목', '같은 배출')) and not expr:
+        # 이 지역 조례의 비슷한 항목이 규격을 고를 수 없게 되면(쇼파(1)·쇼파(2) …) 그때만 과천 크기 구분 × 이 지역 금액 단계
+        lab = label or _label_for(c, q)
+        ref = _ref_scaled(c, q, lab)
+        if ref and not _unclear(ref):
+            out = {'kind': 'rows', 'rows': ref, 'result': dict(done['result'], 경로=f'과천 기준 지역 환산(k {c.k:.2f})'), 'review': True}
+            _mark_cart(out, lab)
+            return out
+    return done
 
 
 def _resolve_base(c, base, q):
@@ -948,11 +983,19 @@ def _resolve(c, q, label=None, expr=None):
                     rows_a = _with_siblings(c, alias, rows_a, label)
                 if rows_a and not review_a:
                     return {'kind': 'rows', 'rows': rows_a, 'result': dict(ra, 품목=q, 경로=f"다른 이름 '{alias}'로 찾음"), 'review': False}
+        # 2026-12-28 사용자 원칙 '가격의 기준은 항상 그 지자체 조례 품목 가격': 이 지역 조례의 대체 항목·유사품목이 먼저,
+        # 과천 환산(L2r)은 이 지역 조례에서 기댈 줄을 못 찾았을 때만
+        eq = _equiv_rows(c, q, label)
+        if eq and _local_first_rows(c, q, eq[0]):
+            return {'kind': 'rows', 'rows': eq[0], 'result': dict(r, 품목=q, 경로=f"같은 배출 항목 '{eq[1]}'")}
+        if r['등급'].startswith('L2 유사품목') and not str(r.get('경로') or '').startswith('상위어'):
+            l2 = _local_first_rows(c, q, _l2_rows(c, q, label))
+            if l2:
+                return {'kind': 'rows', 'rows': l2, 'result': r, 'review': False}
         if not str(r.get('경로') or '').startswith('상위어'):
             ref = _ref_scaled(c, q, label)
             if ref and not _unclear(ref):
                 return {'kind': 'rows', 'rows': ref, 'result': dict(r, 품목=q, 경로=f'과천 기준 지역 환산(k {c.k:.2f})'), 'review': True}
-        eq = _equiv_rows(c, q, label)
         if eq:
             return {'kind': 'rows', 'rows': eq[0], 'result': dict(r, 품목=q, 경로=f"같은 배출 항목 '{eq[1]}'")}
     if r['등급'].startswith('L4') and ' ' in q and not expr:

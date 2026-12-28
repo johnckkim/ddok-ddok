@@ -310,9 +310,6 @@ CONFIRMED_MIGRATIONS = [
     ('mig:2026-12-23:wood-crate', 'gwacheon', '목재 포장틀(파레트 포함·조립 상태)', '모든규격', 7000),
     ('mig:2026-12-28:kids-mat-1', 'gwacheon', '유아매트', '1인용(짧은 변 120cm 미만)', 3000, '1인용'),     # 6번째 = 바꿀 옛 규격
     ('mig:2026-12-28:kids-mat-2', 'gwacheon', '유아매트', '2인용 이상(짧은 변 120cm 이상)', 5000),
-    # 경산: 킥보드는 자전거(모든 규격 2,000) 수준, 전동킥보드 = 전기자전거(2026-12-28 검수 반영)
-    ('mig:2026-12-28:gs-kick', 'gyeongbuk-gyeongsan', '킥보드', '높이 1m 이상', 2000, '높이 1m 이상'),
-    ('mig:2026-12-28:gs-ekick', 'gyeongbuk-gyeongsan', '전동킥보드(배터리 분리)', '모든규격', 4000, '모든규격'),
 ]
 
 
@@ -331,6 +328,19 @@ REGION_MIGRATIONS = [
      'ordinance': 'gyeongju_ordinance.csv', 'confirmed': 'gyeongju_confirmed.csv',
      'basis': {'source': 'https://gyeongju.go.kr/waste/?c=1%2F7', 'date': '2026-11-22 (페이지 조회일)',
                'institution': '경주시 홈페이지 수수료표', 'note': '묶음 품목명 정리'}},
+    # 2026-12-28 사용자 원칙 '가격의 기준은 항상 그 지자체 조례 품목 가격': 과천 환산을 버리고 그 지역 조례 품목 금액으로 다시 매긴 표로 교체
+    {'key': 'mig:2026-12-28:gyeongsan-local', 'code': 'gyeongbuk-gyeongsan', 'name': '경상북도 경산시', 'replace': True,
+     'ordinance': 'gyeongsan_ordinance.csv', 'confirmed': 'gyeongsan_confirmed.csv',
+     'basis': {'source': '공공데이터포털 15114146(경상북도 경산시 제공)', 'date': '2026-07-15', 'institution': '경상북도 경산시',
+               'note': '조례 미등록 품목은 경산 조례 품목 금액 기준'}},
+    {'key': 'mig:2026-12-28:gangseo-local', 'code': 'busan-gangseo', 'name': '부산광역시 강서구', 'replace': True,
+     'ordinance': 'gangseo_ordinance.csv', 'confirmed': 'gangseo_confirmed.csv',
+     'basis': {'source': '공공데이터포털 15114146(부산광역시 강서구 제공)', 'date': '2026-09-01', 'institution': '부산광역시 강서구',
+               'note': '조례 미등록 품목은 강서구 조례 품목 금액 기준'}},
+    {'key': 'mig:2026-12-28:gyeongju-local', 'code': 'gyeongbuk-gyeongju', 'name': '경상북도 경주시', 'replace': True,
+     'ordinance': 'gyeongju_ordinance.csv', 'confirmed': 'gyeongju_confirmed.csv',
+     'basis': {'source': 'https://gyeongju.go.kr/waste/?c=1%2F7', 'date': '2026-11-22 (페이지 조회일)', 'institution': '경주시 홈페이지 수수료표',
+               'note': '조례 미등록 품목은 경주시 조례 품목 금액 기준'}},
 ]
 
 
@@ -348,6 +358,8 @@ def migrate_regions():
         save_ordinance(m['code'], rows)
         set_setting(f"source:{m['code']}", 'manual')
         set_setting(f"basis:{m['code']}", json.dumps(dict(m['basis'], imported=time.strftime('%Y-%m-%d')), ensure_ascii=False))
+        if m.get('replace'):          # 같은 지역 확정표를 통째로 바꿈(사용자 확정분만, 운영자가 넣은 줄·무상 방법 줄은 그대로)
+            x("DELETE FROM confirmed WHERE muni=? AND updated_by='사용자 확정' AND method IS NULL", (m['code'],))
         add = []
         for r in read_csv(os.path.join(DATA, m['confirmed'])):
             item, spec, fee = r['품목'].strip(), r['규격'].strip() or '모든규격', parse_fee(r['수수료'])

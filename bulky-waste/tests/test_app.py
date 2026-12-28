@@ -1074,9 +1074,10 @@ def test_gyeongsan_region_data():
     g = lambda n: [r[1:3] for r in rows_of(cust('post', '/api/quote', json={'municipality': 'gyeongbuk-gyeongsan', 'items': [{'name': n}]}).json())]
     assert g('책장') == [('높이 100cm 미만', '2,000원'), ('높이 150cm 미만', '4,000원'), ('높이 150cm 이상', '8,000원')]   # 조례 '장식장 책장신발장'
     assert g('냉동고') == [('300ℓ 미만', '4,000원'), ('300ℓ 이상~500ℓ 미만', '6,000원'), ('500ℓ 이상~1,000ℓ 미만', '8,000원'), ('1,000ℓ 이상', '15,000원')]
-    assert g('러닝머신') == [('모든규격', '8,000원')]
+    assert g('러닝머신') == [('모든규격', '10,000원')]        # 2026-12-28 경산 조례 복사기 10,000
+    assert g('실내자전거') == [('모든규격', '2,000원')]        # 경산 조례 자전거 2,000
     assert g('대자리') == [('모든규격', '2,000원')]
-    assert g('전기온수기') == [('50L 미만', '2,000원'), ('50L 이상', '4,000원')]
+    assert g('전기온수기') == [('50L 미만', '2,000원'), ('50L 이상', '3,000원')]
     assert g('파레트') == [('모든규격', '2,000원')]
     from server import store
     assert store.migrate_regions() == 0          # 한 번만
@@ -1087,7 +1088,26 @@ def test_gangseo_gyeongju_region_data():
     g = lambda m, n: [r[1:3] for r in rows_of(cust('post', '/api/quote', json={'municipality': m, 'items': [{'name': n}]}).json())]
     assert g('busan-gangseo', '이불') == [('모든규격', '2,000원')]                       # '기타' 행을 풀어 쓴 조례 품목
     assert g('busan-gangseo', '냉동고') == [('300ℓ 미만', '7,000원'), ('300ℓ 이상~500ℓ 미만', '12,000원'), ('500ℓ 이상', '18,000원')]
-    assert g('busan-gangseo', '전동킥보드') == [('모든규격', '7,000원')]
+    assert g('busan-gangseo', '전동킥보드') == [('모든규격', '3,000원')]                # 강서 조례 자전거 성인용 3,000
+    assert g('busan-gangseo', '소파베드') == [('모든규격', '9,000원')]                  # 강서 조례 소파 3인용 이상
+    assert g('busan-gangseo', '유아매트') == [('1인용(짧은 변 120cm 미만)', '2,000원'), ('2인용 이상(짧은 변 120cm 이상)', '3,000원')]
     assert g('gyeongbuk-gyeongju', '러닝머신') == [('러닝머신', '12,000원')]              # 조례 운동기구 규격 칸
     assert g('gyeongbuk-gyeongju', '냉동고') == [('300ℓ 미만', '4,000원'), ('300ℓ 이상~500ℓ 미만', '8,000원'), ('500ℓ 이상', '10,000원')]
-    assert g('gyeongbuk-gyeongsan', '전동킥보드') == [('모든규격', '4,000원')]
+    assert g('gyeongbuk-gyeongsan', '전동킥보드') == [('모든규격', '2,000원')]          # 경산 조례 자전거 2,000(수동형 최고 구간)
+    assert g('gyeongbuk-gyeongju', '캠핑용 에어매트') == [('모든규격', '3,000원')]       # 경주 조례 폼매트 3,000
+    # 2026-12-28 '가격의 기준은 그 지자체 조례 품목 가격': 옛 과천 환산 줄이 남지 않는다
+    from server import store
+    for code in ('gyeongbuk-gyeongsan', 'busan-gangseo', 'gyeongbuk-gyeongju'):
+        assert not store.q("SELECT 1 FROM confirmed WHERE muni=? AND item='러닝머신·실내자전거'", (code,), one=True)
+
+
+def test_local_rows_before_gwacheon_scale():
+    """2026-12-28 '가격의 기준은 항상 그 지자체 조례 품목 가격': 조례에 없는 품목은 이 지역 조례의 비슷한 항목 줄이 먼저.
+    다른 물건 이름 줄(런닝머신)·업소용 줄이 섞이면 쓰지 않고, 전동형은 수동형 최고 구간 한 줄."""
+    from server import service as S
+    r = lambda s, f, src='자전거': {'item': 'x', 'spec': s, 'fee': f, 'note': '', 'src': src}
+    assert S._local_first_rows(None, '실내자전거', [r('아동용', 2000), r('성인용', 3000)]) == [r('아동용', 2000), r('성인용', 3000)]
+    assert S._local_first_rows(None, '거꾸리', [r('런닝머신', 10000, '운동기구')]) is None
+    assert S._local_first_rows(None, '냉동고', [r('300ℓ 미만', 4000, '냉장고'), r('모든규격', 30000, '업소용 냉장고')]) == [r('300ℓ 미만', 4000, '냉장고')]
+    e = S._local_first_rows(None, '전동킥보드', [r('아동용(3발)', 2000), r('성인용(2발)', 3000)])
+    assert [(o['spec'], o['fee']) for o in e] == [('모든규격', 3000)] and '배터리' in e[0]['note']

@@ -202,7 +202,7 @@ def price(q, spec, local, nat, k, grid, observed=None, confirmed=None):
     ex=local_exact(q, local)
     if cx and not ex and not observed:                                  # 조례에 없는 품목 → 확정 금액이 최우선
         out.update(등급='L1 확정 금액',수수료=rep_fee(cx),경로='확정 금액',신뢰도=1.0,조치='확정 금액 사용',
-                   확정=sorted({(r['spec'] or '모든규격',r['fee']) for r in cx},key=lambda x:x[1]))
+                   확정=sorted(dict.fromkeys((r['spec'] or '모든규격',r['fee']) for r in cx),key=lambda x:x[1]))   # 같은 금액이면 표에 적힌 순서(작은 규격 먼저)
         return out
     if ex:
         out.update(등급='L0 조례 등재',수수료=rep_fee(ex),경로='조례 직접',유사=';'.join(f"{r['name']} {r['spec']} {r['fee']}" for r in ex[:4]),신뢰도=1.0,조치='미등록 목록 제외(품명 보완만 검토)')
