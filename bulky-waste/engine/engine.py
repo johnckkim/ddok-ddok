@@ -189,6 +189,10 @@ def price(q, spec, local, nat, k, grid, observed=None, confirmed=None):
     item_floor=min(f for f in cgrid if f>=2000) if any(f>=2000 for f in cgrid) else min(cgrid)
     mode=max(set(fees),key=lambda f:(fees.count(f),-f))                 # 조례 최빈 금액
     cx=local_exact(q, confirmed or [])                                  # 이미 확정한 금액(제출표·사용자 결정)
+    if len(cx)>1:                                                       # 품목명 자체가 같은 줄 → 괄호 밖 낱말이 같은 줄 순으로 좁힌다
+        nb=lambda r: re.sub(r'\(.*?\)','',r['name'])                 # ('전기온수기'에 '전기온수기 물탱크', '파레트'에 '목재 포장틀(파레트 포함)'이 섞이지 않게)
+        same=[r for r in cx if norm(nb(r))==norm(q)] or [r for r in cx if norm(q) in tokens(nb(r))]
+        cx=same or cx
     if not cx and confirmed:                                            # '가정용 턱걸이기구'처럼 확정 품목에 앞말만 붙은 경우
         kq=norm(q); ltok=set().union(*[r['tok'] for r in local]) if local else set()
         seg=lambda r: {norm(x) for x in re.split(r'[,·/]', re.sub(r'\(.*?\)','',r['name']))}   # 품목명 통째만(안쪽 낱말 '테이블' 등은 제외)

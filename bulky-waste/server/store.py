@@ -299,7 +299,7 @@ def init():
         x("UPDATE municipality SET name='경기도 과천시' WHERE code='gwacheon'")
         set_setting('source:gwacheon', 'manual')
         bump_version()
-    migrated = migrate_confirmed()
+    migrated = migrate_regions() + migrate_confirmed()
     # 원격본을 받은 위에서 넣었을 때만 올린다(받기에 실패한 빈 DB를 올려 운영 자료를 덮지 않도록)
     if SYNC.enabled and ((seeded and SYNC.current is None) or (migrated and SYNC.current is not None)):
         SYNC.push()
@@ -311,6 +311,45 @@ CONFIRMED_MIGRATIONS = [
     ('mig:2026-12-28:kids-mat-1', 'gwacheon', '유아매트', '1인용(짧은 변 120cm 미만)', 3000, '1인용'),     # 6번째 = 바꿀 옛 규격
     ('mig:2026-12-28:kids-mat-2', 'gwacheon', '유아매트', '2인용 이상(짧은 변 120cm 이상)', 5000),
 ]
+
+
+# 지역 조례표·확정표를 한 번에 넣는 자료 묶음(사용자 확정). 지역이 없으면 만들고, 조례표는 바꾸고(운영자 직접 등록으로 표시),
+# 확정표는 같은 품목·규격이 없을 때만 넣는다. 각 키는 한 번만 돈다 — 운영자가 나중에 고친 것은 덮지 않는다.
+REGION_MIGRATIONS = [
+    {'key': 'mig:2026-12-28:gyeongsan', 'code': 'gyeongbuk-gyeongsan', 'name': '경상북도 경산시',
+     'ordinance': 'gyeongsan_ordinance.csv', 'confirmed': 'gyeongsan_confirmed.csv',
+     'basis': {'source': '공공데이터포털 15114146(경상북도 경산시 제공)', 'date': '2026-07-15',
+               'institution': '경상북도 경산시', 'note': '경산시 폐기물관리 조례 별표 1(2026.1.1. 전부개정) 품목명 띄어쓰기·묶음 정리'}},
+]
+
+
+def migrate_regions():
+    from .catalog import classify
+    done = 0
+    for m in REGION_MIGRATIONS:
+        if get_setting(m['key']):
+            continue
+        now = time.time()
+        if not q('SELECT 1 FROM municipality WHERE code=?', (m['code'],), one=True):
+            x('INSERT INTO municipality(code,name,created_at) VALUES(?,?,?)', (m['code'], m['name'], now))
+            set_setting(f"policy:{m['code']}", 'hold')
+        rows, _ = ordinance_rows_from_csv(open(os.path.join(DATA, m['ordinance']), encoding='utf-8-sig').read())
+        save_ordinance(m['code'], rows)
+        set_setting(f"source:{m['code']}", 'manual')
+        set_setting(f"basis:{m['code']}", json.dumps(dict(m['basis'], imported=time.strftime('%Y-%m-%d')), ensure_ascii=False))
+        add = []
+        for r in read_csv(os.path.join(DATA, m['confirmed'])):
+            item, spec, fee = r['품목'].strip(), r['규격'].strip() or '모든규격', parse_fee(r['수수료'])
+            if not q('SELECT 1 FROM confirmed WHERE muni=? AND item=? AND spec=?', (m['code'], item, spec), one=True):
+                add.append((m['code'], item, spec, fee, None, classify(item), now, '사용자 확정'))
+        if add:
+            xmany('INSERT INTO confirmed(muni,item,spec,fee,method,category,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?)', add)
+        log('시스템', '지역 자료 적재(사용자 확정)', m['name'], None, {'조례': len(rows), '확정표': len(add)})
+        set_setting(m['key'], '1')
+        done += 1
+    if done:
+        bump_version()
+    return done
 
 
 def migrate_confirmed():

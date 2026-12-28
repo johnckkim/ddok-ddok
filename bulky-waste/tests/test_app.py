@@ -1065,3 +1065,18 @@ def test_size_written_in_name():
     assert one('더블 매트리스') == [('폭 1,400mm 이상~1,700mm 미만(더블·퀸)', '8,000원')]
     assert one('소형 유아매트') == [('1인용(짧은 변 120cm 미만)', '3,000원')]
     assert one('전기장판 2인용') == one('2인용 전기장판')      # 뒤에 붙여도 앞말 형태와 같은 답
+
+
+def test_gyeongsan_region_data():
+    """2026-12-28 경산시: 조례표(띄어쓰기·묶음 정리) + 조례 미등록 품목 확정표. 경산 금액 체계로 답한다."""
+    ms = {m['code']: m['name'] for m in client.get('/api/municipalities').json()['items']}
+    assert ms.get('gyeongbuk-gyeongsan') == '경상북도 경산시'
+    g = lambda n: [r[1:3] for r in rows_of(cust('post', '/api/quote', json={'municipality': 'gyeongbuk-gyeongsan', 'items': [{'name': n}]}).json())]
+    assert g('책장') == [('높이 100cm 미만', '2,000원'), ('높이 150cm 미만', '4,000원'), ('높이 150cm 이상', '8,000원')]   # 조례 '장식장 책장신발장'
+    assert g('냉동고') == [('300ℓ 미만', '4,000원'), ('300ℓ 이상~500ℓ 미만', '6,000원'), ('500ℓ 이상~1,000ℓ 미만', '8,000원'), ('1,000ℓ 이상', '15,000원')]
+    assert g('러닝머신') == [('모든규격', '8,000원')]
+    assert g('대자리') == [('모든규격', '2,000원')]
+    assert g('전기온수기') == [('50L 미만', '2,000원'), ('50L 이상', '4,000원')]
+    assert g('파레트') == [('모든규격', '2,000원')]
+    from server import store
+    assert store.migrate_regions() == 0          # 한 번만
