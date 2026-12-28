@@ -1050,3 +1050,18 @@ def test_confirmed_migration_updates_spec_once(monkeypatch):
     got = sorted((r['spec'], r['fee']) for r in store.q("SELECT spec,fee FROM confirmed WHERE muni='gwacheon' AND item='유아매트'"))
     assert got == [('1인용(짧은 변 120cm 미만)', 3000), ('2인용 이상(짧은 변 120cm 이상)', 5000)]
     assert store.migrate_confirmed() == 0            # 두 번째는 아무것도 안 한다
+
+
+def test_size_written_in_name():
+    """이름에 규격을 붙여 물어도 그 규격 줄로 답한다(없는 크기는 다른 금액으로 답하지 않고 확인)."""
+    one = lambda n: [r[1:3] for r in rows_of(quote(n))]
+    assert one('유아매트 1인용') == [('1인용(짧은 변 120cm 미만)', '3,000원')]
+    assert one('2인용 유아매트') == [('2인용 이상(짧은 변 120cm 이상)', '5,000원')]
+    assert one('유아매트 150x200') == [('2인용 이상(짧은 변 120cm 이상)', '5,000원')]
+    assert one('키즈매트 100x100') == [('1인용(짧은 변 120cm 미만)', '3,000원')]
+    assert one('온수매트 2인용') == [('2인용 이상', '5,000원')]
+    assert one('온수매트 1인용') == [('1인용', '3,000원')]
+    assert one('2인용 소파') == [('2인용', '5,000원')]
+    assert one('더블 매트리스') == [('폭 1,400mm 이상~1,700mm 미만(더블·퀸)', '8,000원')]
+    assert one('소형 유아매트') == [('1인용(짧은 변 120cm 미만)', '3,000원')]
+    assert one('전기장판 2인용') == one('2인용 전기장판')      # 뒤에 붙여도 앞말 형태와 같은 답

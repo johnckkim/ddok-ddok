@@ -671,8 +671,53 @@ def _sized_bed(c, q, label):
     return {'kind': 'rows', 'rows': rows, 'result': {'등급': 'L0 조례(크기 맞춤 규격 일치)', '품목': q, '경로': '조례 침대틀·매트리스 크기 맞춤'}}
 
 
+_SIZE_IN_NAME = re.compile(r'\s*(?:\d\s*인\s*(?:용|승|가족)?(?:\s*이상)?|싱글|더블|퀸|킹|(?<![가-힣])대형|(?<![가-힣])소형)\s*')
+_DIMS = re.compile(r'(\d{2,3}(?:\.\d)?)\s*(?:cm|센티)?\s*[x×*]\s*(\d{2,3}(?:\.\d)?)\s*(?:cm|센티)?', re.I)
+_SHORT_SIDE = re.compile(r'짧은\s*변\s*(\d+)\s*cm\s*(미만|이상)')
+
+
+def _spec_tagged(rows):
+    """규격이 인원·크기로 나뉜 행인가(1인용/2인용 이상, 싱글/더블, 짧은 변 기준)."""
+    return any(_SIZE1.search(str(o.get('spec') or '')) or _SIZE2.search(str(o.get('spec') or ''))
+               or _SHORT_SIDE.search(str(o.get('spec') or '')) for o in rows)
+
+
+def _dim_fit(q, rows):
+    """'유아매트 150x200' → 규격이 '짧은 변 120cm 미만/이상'이면 짧은 변으로 한 줄만 고른다."""
+    m = _DIMS.search(q or '')
+    if not m or not rows:
+        return rows
+    short = min(float(m.group(1)), float(m.group(2)))
+    keep = []
+    for o in rows:
+        t = _SHORT_SIDE.search(str(o.get('spec') or ''))
+        if t and ((short < int(t.group(1))) == (t.group(2) == '미만')):
+            keep.append(o)
+    return keep or rows
+
+
 def resolve(c, q, label=None, expr=None):
     """품목명 1개 → {'kind': 'rows'|'pending'|'ask', rows, result(내부), names(ask일 때 후보)}"""
+    if not expr:
+        base = clean_name(_DIMS.sub(' ', _SIZE_IN_NAME.sub(' ', q or '')))
+        if base and len(E.norm(base)) >= 2 and E.norm(base) != E.norm(q):
+            # '유아매트 1인용'·'2인용 온수매트'·'유아매트 150x200': 이름에 붙은 규격을 떼어 본 품목으로 찾고, 붙은 규격으로 줄을 고른다
+            ro = _resolve_plain(c, q, label)                  # 원래 경로가 크기 줄로 답하면 그대로(2인용 소파·더블 매트리스)
+            if ro['kind'] == 'rows' and ro.get('rows') and _spec_tagged(ro['rows']):
+                return ro
+            rb = _resolve_base(c, base, q)
+            if rb:
+                return rb
+            if rb is False:                                   # 본 품목에 그 크기 줄이 없음(전기장판 2인용): 앞말 형태('2인용 전기장판')로 한 번 더, 없으면 확인
+                size = ' '.join(t.strip() for t in _SIZE_IN_NAME.findall(q) if t.strip())
+                front = clean_name(f'{size} {base}')
+                rr = ro if E.norm(front) == E.norm(q) else _resolve_plain(c, front, label or q)
+                return rr
+            return ro
+    return _resolve_plain(c, q, label, expr)
+
+
+def _resolve_plain(c, q, label=None, expr=None):
     sb = _sized_bed(c, expr or q, label or _label_for(c, q))
     if sb:
         _mark_cart(sb, label or _label_for(c, q))
@@ -686,6 +731,33 @@ def resolve(c, q, label=None, expr=None):
             if done['kind'] == 'rows' and '과천 기준' not in str(done['result'].get('경로') or ''):   # 규격 칸 답이 끝까지 살아남을 때만
                 return done
     return _post(c, q, label, expr, res)
+
+
+def _resolve_base(c, base, q):
+    rb = resolve(c, base)
+    if rb['kind'] != 'rows' or not rb.get('rows') or not _spec_tagged(rb['rows']):
+        return None
+    rows = rb['rows']
+    if _DIMS.search(q):
+        rows = _dim_fit(q, rows)
+    else:
+        n = re.search(r'(\d)\s*인', q)
+        want = _SIZE1 if (n and n.group(1) == '1') or re.search(r'싱글|소형', q) else _SIZE2
+        rows = [o for o in _size_fit(q, rows) if want.search(str(o.get('spec') or ''))]
+        if n:                                         # 숫자가 있으면 그 인원에 맞는 줄만(2인용 ↔ '4인용 이상' 같은 다른 구간 제외)
+            k = int(n.group(1))
+            def fits(sp):
+                m = re.search(r'(\d)\s*인\s*용?\s*(이상|이하|초과|미만)?', sp)
+                if not m:
+                    return True
+                v, op = int(m.group(1)), m.group(2)
+                return {'이상': k >= v, '초과': k > v, '이하': k <= v, '미만': k < v}.get(op, k == v)
+            rows = [o for o in rows if fits(str(o.get('spec') or ''))]
+    if not rows:
+        return False
+    if len(rows) == len(rb['rows']):
+        return None                                   # 붙은 규격과 맞는 줄이 없으면 원래 경로로(없는 크기를 다른 크기 금액으로 답하지 않는다)
+    return dict(rb, rows=rows)
 
 
 def _post(c, q, label, expr, res):
